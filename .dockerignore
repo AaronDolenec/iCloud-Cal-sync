@@ -5,3 +5,5 @@ data-dev/
 tests/
 dev/
 **/__pycache__/
+.git/
+.github/

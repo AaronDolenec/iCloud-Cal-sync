@@ -3,23 +3,53 @@
 {% block content %}
 <h2>Admin</h2>
 
+<article id="allgemein">
+  <header><h3>Allgemein</h3></header>
+  <form method="post" action="/admin/general">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label>Adresse, unter der calsync erreichbar ist
+      <input name="base_url" value="{{ settings.BASE_URL if 'BASE_URL' in locked else app_cfg.base_url }}"
+             placeholder="{{ base_guess }}" {% if 'BASE_URL' in locked %}readonly{% endif %}>
+      <small>Für Links in E-Mails, Kalender-Abos und die OIDC-Weiterleitung.
+        {% if 'BASE_URL' in locked %}Per Umgebungsvariable <code>BASE_URL</code> festgelegt.{% endif %}</small></label>
+    {% if 'BASE_URL' not in locked %}<button type="submit">Speichern</button>{% endif %}
+  </form>
+</article>
+
 <article id="auth">
-  <header><h3>Anmeldung über {{ settings.OIDC_NAME }}</h3>
-    <span class="muted small">Wer sich anmelden darf, regelst du in {{ settings.OIDC_NAME }} (Application → Policy/Gruppen-Bindung).
+  <header><h3>Anmeldung über OIDC (z. B. Authentik)</h3>
+    <span class="muted small">Wer sich anmelden darf, regelst du beim OIDC-Anbieter (z. B. Authentik: Application → Policy/Gruppen-Bindung).
       calsync prüft das nicht noch einmal. Jede Person bekommt beim ersten Login ein eigenes Konto.</span></header>
-  {% if settings.OIDC_ENABLED %}
-    <p class="small"><span class="badge ok">eingerichtet</span> Redirect-URI für {{ settings.OIDC_NAME }}: <code>{{ callback_url }}</code></p>
-  {% else %}
-    <p class="small"><span class="badge off">noch nicht eingerichtet</span> OIDC wird über die <code>.env</code> aktiviert
-      (<code>OIDC_DISCOVERY_URL</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code>).
-      Redirect-URI: <code>{{ callback_url }}</code>. Die Admin-Gruppe kannst du schon vorher festlegen.</p>
-  {% endif %}
+  <p class="small">{% if settings.OIDC_ENABLED %}<span class="badge ok">aktiv</span>{% else %}<span class="badge off">aus</span>{% endif %}
+    Redirect-URI beim Anbieter eintragen: <code>{{ callback_url }}</code> · Scopes: <code>openid email profile</code></p>
+  {% if "OIDC_DISCOVERY_URL" in locked or "OIDC_CLIENT_ID" in locked %}<p class="small muted">Einige Werte sind per Umgebungsvariable festgelegt und hier gesperrt.</p>{% endif %}
   <form method="post" action="/admin/auth">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    {% macro field(name, label, value, placeholder="", type="text", hint="") %}
+      {% set env = name|upper in locked %}
+      <label>{{ label }}
+        <input type="{{ type }}" name="{{ name }}" value="{{ '' if type == 'password' else value }}" placeholder="{{ placeholder }}"
+               {% if env %}readonly{% endif %} autocomplete="off">
+        {% if hint or env %}<small>{{ hint }}{% if env %} (per Umgebungsvariable gesetzt){% endif %}</small>{% endif %}</label>
+    {% endmacro %}
+    {{ field("oidc_discovery_url", "Discovery-URL", settings.OIDC_DISCOVERY_URL,
+             "https://auth.example.org/application/o/calsync/.well-known/openid-configuration") }}
+    <div class="grid-form">
+      {{ field("oidc_client_id", "Client-ID", settings.OIDC_CLIENT_ID) }}
+      {{ field("oidc_client_secret", "Client-Secret", "", "gespeichert – leer = unverändert" if app_cfg.oidc_client_secret_enc or settings.OIDC_CLIENT_SECRET else "", "password") }}
+    </div>
+    <div class="grid-form">
+      {{ field("oidc_name", "Name auf dem Login-Button", settings.OIDC_NAME, "Authentik") }}
+      {{ field("oidc_admin_username", "Benutzername des Admins beim Anbieter", settings.OIDC_ADMIN_USERNAME, user.username,
+               hint="Übernimmt beim ersten Login dieses Admin-Konto. Leer = gleicher Name.") }}
+    </div>
     <label>Admin-Gruppe
       <input name="oidc_admin_group" value="{{ app_cfg.oidc_admin_group }}" placeholder="z. B. calsync-admins">
-      <small>Mitglieder dieser Gruppe sind Admins (Mailserver, Nutzerübersicht). Alle anderen sind normale Nutzer.
-        Wird bei jedem Login neu bestimmt. Das lokale Admin-Konto bleibt immer Admin.</small></label>
+      <small>Mitglieder dieser Gruppe sind Admins, alle anderen normale Nutzer. Wird bei jedem Login neu bestimmt.
+        Das lokale Admin-Konto bleibt immer Admin.</small></label>
+    <label><input type="checkbox" name="oidc_auto_redirect" {% if settings.OIDC_AUTO_REDIRECT %}checked{% endif %}
+                  {% if 'OIDC_AUTO_REDIRECT' in locked %}disabled{% endif %}>
+      Login-Seite direkt zum Anbieter weiterleiten (lokaler Zugang dann über <code>/login?local=1</code>)</label>
     <button type="submit">Speichern</button>
   </form>
 </article>

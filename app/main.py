@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,7 +17,7 @@ from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import engine, notify, settings, sync
-from .crypto import encrypt, hash_password, verify_password
+from .crypto import decrypt, encrypt, hash_password, verify_password
 from .db import (Account, Alert, AlarmSpec, CalendarShare, Feed, MailConfig, Rule, SessionLocal, ShiftLog,
                  SyncedEvent, SyncRun, User, app_config, init_db)
 
@@ -40,10 +41,61 @@ def ensure_admin():
         db.commit()
 
 
+def load_runtime_config():
+    """In der Oberfläche gespeicherte Einstellungen (Adresse, OIDC) übernehmen und OIDC-Client neu aufbauen."""
+    with SessionLocal() as db:
+        c = app_config(db)
+        try:
+            secret = decrypt(c.oidc_client_secret_enc) if c.oidc_client_secret_enc else ""
+        except Exception:
+            secret = ""
+        settings.apply_runtime(c.base_url, c.oidc_discovery_url, c.oidc_client_id, secret, c.oidc_name,
+                               c.oidc_auto_redirect, c.oidc_admin_username)
+    rebuild_oauth()
+
+
+# ---------------------------------------------------------------- Ersteinrichtung
+SETUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_setup = {"code": None}
+
+
+def needs_setup(db=None):
+    """Einrichtung nötig, solange es noch gar kein Konto gibt."""
+    if db is None:
+        with SessionLocal() as d:
+            return d.scalar(select(User.id).limit(1)) is None
+    return db.scalar(select(User.id).limit(1)) is None
+
+
+def setup_code_path():
+    return settings.DATA_DIR / "setup-code.txt"
+
+
+def prepare_setup():
+    """Einrichtungscode erzeugen, ins Log schreiben und in DATA_DIR/setup-code.txt ablegen."""
+    if not needs_setup():
+        try:
+            setup_code_path().unlink()
+        except OSError:
+            pass
+        return
+    raw = "".join(secrets.choice(SETUP_ALPHABET) for _ in range(8))
+    _setup["code"] = f"{raw[:4]}-{raw[4:]}"
+    try:
+        setup_code_path().write_text(_setup["code"] + "\n")
+    except OSError:
+        pass
+    bar = "=" * 60
+    log.warning("\n%s\n  calsync ist noch nicht eingerichtet.\n  Im Browser öffnen und diesen Code eingeben:\n\n"
+                "      EINRICHTUNGSCODE: %s\n\n%s", bar, _setup["code"], bar)
+
+
 @asynccontextmanager
 async def lifespan(app):
     init_db()
     ensure_admin()
+    load_runtime_config()
+    prepare_setup()
     if settings.SCHEDULER_ENABLED:
         sync.scheduler.start()
     yield
@@ -68,12 +120,23 @@ app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
 
 oauth = None
-if settings.OIDC_ENABLED:
+
+
+def rebuild_oauth():
+    """OIDC-Client passend zur aktuellen Konfiguration (neu) erzeugen."""
+    global oauth
+    if not settings.OIDC_ENABLED:
+        oauth = None
+        return
     from authlib.integrations.starlette_client import OAuth
-    oauth = OAuth()
-    oauth.register("oidc", server_metadata_url=settings.OIDC_DISCOVERY_URL,
-                   client_id=settings.OIDC_CLIENT_ID, client_secret=settings.OIDC_CLIENT_SECRET,
-                   client_kwargs={"scope": "openid email profile"})
+    client = OAuth()
+    client.register("oidc", server_metadata_url=settings.OIDC_DISCOVERY_URL,
+                    client_id=settings.OIDC_CLIENT_ID, client_secret=settings.OIDC_CLIENT_SECRET,
+                    client_kwargs={"scope": "openid email profile"})
+    oauth = client
+
+
+rebuild_oauth()
 
 
 class LoginRequired(Exception):
@@ -82,9 +145,10 @@ class LoginRequired(Exception):
 
 @app.exception_handler(LoginRequired)
 async def _login_redirect(request, exc):
+    target = "/setup" if needs_setup() else "/login"
     if request.headers.get("HX-Request"):
-        return HTMLResponse("", headers={"HX-Redirect": "/login"})
-    return RedirectResponse("/login", 303)
+        return HTMLResponse("", headers={"HX-Redirect": target})
+    return RedirectResponse(target, 303)
 
 
 @app.exception_handler(Exception)
@@ -195,9 +259,61 @@ def retry_soon(objs):
 
 
 
+# ---------------------------------------------------------------- Ersteinrichtung (Routen)
+@app.get("/setup", response_class=HTMLResponse)
+def setup_page(request: Request, db=Depends(get_db)):
+    if not needs_setup(db):
+        return redirect("/")
+    if not _setup["code"]:
+        prepare_setup()
+    base = settings.BASE_URL if "BASE_URL" in settings.ENV_LOCKED else str(request.base_url).rstrip("/")
+    return render(request, "setup.html", base=base, base_locked="BASE_URL" in settings.ENV_LOCKED,
+                  code_file=str(setup_code_path()))
+
+
+@app.post("/setup")
+def setup_submit(request: Request, code: str = Form(""), username: str = Form("admin"), password: str = Form(""),
+                 password2: str = Form(""), base_url: str = Form(""), db=Depends(get_db)):
+    if not needs_setup(db):
+        return redirect("/")
+    norm = lambda c: re.sub(r"[^A-Z0-9]", "", (c or "").upper())
+    if not _setup["code"] or not secrets.compare_digest(norm(code), norm(_setup["code"])):
+        time.sleep(1)   # Raten bremsen
+        flash(request, "Einrichtungscode stimmt nicht. Er steht im Container-Log (docker logs calsync).", "error")
+        return redirect("/setup")
+    username = re.sub(r"\s+", "", username)[:150] or "admin"
+    if len(password) < 8:
+        flash(request, "Das Passwort muss mindestens 8 Zeichen haben.", "error")
+        return redirect("/setup")
+    if password != password2:
+        flash(request, "Die Passwörter stimmen nicht überein.", "error")
+        return redirect("/setup")
+    base_url = base_url.strip().rstrip("/")
+    if base_url and not re.match(r"^https?://[^/\s]+", base_url):
+        flash(request, "Die Adresse muss mit http:// oder https:// beginnen.", "error")
+        return redirect("/setup")
+    u = User(username=username, display_name=username, password_hash=hash_password(password), is_admin=True)
+    db.add(u)
+    if base_url and "BASE_URL" not in settings.ENV_LOCKED:
+        app_config(db).base_url = base_url
+    db.commit()
+    _setup["code"] = None
+    try:
+        setup_code_path().unlink()
+    except OSError:
+        pass
+    load_runtime_config()
+    request.session.clear()
+    request.session["uid"] = u.id
+    flash(request, "calsync ist eingerichtet. Als Nächstes: ein Kalender-Konto verbinden.")
+    return redirect("/")
+
+
 # ---------------------------------------------------------------- Login
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, local: str = "", logged_out: str = ""):
+    if needs_setup():
+        return redirect("/setup")
     # Auto-Weiterleitung zu Authentik – außer: lokaler Login gewünscht, gerade abgemeldet oder Fehlermeldung offen
     if (settings.OIDC_ENABLED and settings.OIDC_AUTO_REDIRECT and not local and not logged_out
             and not request.session.get("flash")):
@@ -248,9 +364,12 @@ def oidc_user(db, info):
     uname = str(info.get("preferred_username") or info.get("email") or sub)[:140]
     u = db.scalar(select(User).where(User.oidc_sub == sub))
     if not u:
-        if uname == settings.OIDC_ADMIN_USERNAME:
-            # Authentik-Konto des Admins mit dem lokalen Admin verknüpfen (behält seine Quellen)
-            u = db.scalar(select(User).where(User.username == settings.ADMIN_USER, User.oidc_sub.is_(None)))
+        # Authentik-Konto des Admins mit dem lokalen Admin verknüpfen (behält seine Quellen).
+        # Lokaler Admin = Konto mit Passwort; verknüpft wird über OIDC_ADMIN_USERNAME oder gleichen Namen.
+        local = db.scalars(select(User).where(User.password_hash.is_not(None), User.oidc_sub.is_(None))
+                           .order_by(User.id)).first()
+        if local and uname == (settings.OIDC_ADMIN_USERNAME or local.username):
+            u = local
         if not u:
             name, i = uname, 2
             while db.scalar(select(User).where(User.username == name)):
@@ -261,7 +380,8 @@ def oidc_user(db, info):
     u.display_name = str(info.get("name") or uname)[:200]
     u.email = str(info.get("email") or "")[:200]
     admin_group = app_config(db).oidc_admin_group.strip()
-    u.is_admin = u.username == settings.ADMIN_USER or bool(admin_group and admin_group in groups)
+    # Konten mit lokalem Passwort sind immer Admins (nur der Admin hat eins) → kein Aussperren möglich
+    u.is_admin = bool(u.password_hash) or bool(admin_group and admin_group in groups)
     db.commit()
     return u
 
@@ -1049,16 +1169,54 @@ def admin_page(request: Request, user=Depends(require_admin), db=Depends(get_db)
             "alerts": db.query(Alert).filter(Alert.owner_id == u.id).count(),
         }
     return render(request, "admin.html", user, cfg=notify.mail_config(db), app_cfg=app_config(db), users=users,
-                  stats=stats, callback_url=f"{settings.BASE_URL}/auth/callback")
+                  stats=stats, callback_url=f"{settings.BASE_URL}/auth/callback", locked=settings.ENV_LOCKED,
+                  base_guess=str(request.base_url).rstrip("/"))
+
+
+@app.post("/admin/general")
+def admin_general_save(request: Request, base_url: str = Form(""), user=Depends(require_admin), db=Depends(get_db)):
+    base_url = base_url.strip().rstrip("/")
+    if base_url and not re.match(r"^https?://[^/\s]+", base_url):
+        flash(request, "Die Adresse muss mit http:// oder https:// beginnen.", "error")
+        return redirect("/admin")
+    app_config(db).base_url = base_url
+    db.commit()
+    load_runtime_config()
+    flash(request, "Gespeichert.")
+    return redirect("/admin")
 
 
 @app.post("/admin/auth")
-def admin_auth_save(request: Request, oidc_admin_group: str = Form(""), user=Depends(require_admin),
-                    db=Depends(get_db)):
-    app_config(db).oidc_admin_group = oidc_admin_group.strip()[:200]
+def admin_auth_save(request: Request, oidc_admin_group: str = Form(""), oidc_discovery_url: str = Form(""),
+                    oidc_client_id: str = Form(""), oidc_client_secret: str = Form(""), oidc_name: str = Form(""),
+                    oidc_auto_redirect: str = Form(""), oidc_admin_username: str = Form(""),
+                    user=Depends(require_admin), db=Depends(get_db)):
+    c = app_config(db)
+    c.oidc_admin_group = oidc_admin_group.strip()[:200]
+    c.oidc_discovery_url = oidc_discovery_url.strip()[:500]
+    c.oidc_client_id = oidc_client_id.strip()[:300]
+    if oidc_client_secret:
+        c.oidc_client_secret_enc = encrypt(oidc_client_secret.strip())
+    c.oidc_name = oidc_name.strip()[:100]
+    c.oidc_auto_redirect = oidc_auto_redirect == "on"
+    c.oidc_admin_username = oidc_admin_username.strip()[:150]
     db.commit()
-    flash(request, "Gespeichert. Gilt ab der nächsten Anmeldung der jeweiligen Person.")
-    return redirect("/admin")
+    load_runtime_config()
+    msg = "Gespeichert."
+    if settings.OIDC_ENABLED and "OIDC_DISCOVERY_URL" not in settings.ENV_LOCKED:
+        try:
+            import requests
+            r = requests.get(settings.OIDC_DISCOVERY_URL, timeout=10)
+            r.raise_for_status()
+            if "issuer" not in r.json():
+                raise ValueError("keine OIDC-Konfiguration")
+            msg += f" Verbindung zu {settings.OIDC_NAME} OK."
+        except Exception as e:
+            flash(request, f"Gespeichert, aber die Discovery-URL ist nicht erreichbar: {type(e).__name__}: {e}",
+                  "error")
+            return redirect("/admin#auth")
+    flash(request, msg + " Änderungen an der Admin-Gruppe gelten ab der nächsten Anmeldung.")
+    return redirect("/admin#auth")
 
 
 @app.post("/admin/mail")

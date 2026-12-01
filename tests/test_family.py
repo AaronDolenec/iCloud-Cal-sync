@@ -96,7 +96,7 @@ def test_admin_gruppe_wird_bei_jedem_login_bestimmt(oidc):
 def test_admin_gruppe_im_admin_bereich_festlegen(client):
     web = Session(client)
     r = web.post("/admin/auth", {"oidc_admin_group": " calsync-admins "})
-    assert "Gilt ab der nächsten Anmeldung" in r.text and 'value="calsync-admins"' in r.text
+    assert "ab der nächsten Anmeldung" in r.text and 'value="calsync-admins"' in r.text
     _admin_group("")
 
 

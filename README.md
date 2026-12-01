@@ -1,5 +1,8 @@
 # calsync
 
+[![CI](https://github.com/AaronDolenec/iCloud-Cal-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/AaronDolenec/iCloud-Cal-sync/actions/workflows/ci.yml)
+[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
+
 **Kalender-Abos (ICS/Webcal) als echte Termine in iCloud – gefiltert, angepasst, mit Erinnerungen.**
 
 Viele Dienste bieten ihren Kalender nur als ICS-Abo an: Dienstpläne, Hochschul- und Stundenpläne,
@@ -37,24 +40,45 @@ Selbst gehostet, ein Docker-Container, Weboberfläche auf Deutsch, mobilfreundli
 
 ## Schnellstart
 
-Voraussetzung: Docker mit Compose.
+Du brauchst nur Docker. Es ist **keine Konfigurationsdatei nötig**.
 
-```bash
-git clone <repo-url> calsync && cd calsync
-cp .env.example .env
-# In .env mindestens setzen:
-#   SECRET_KEY      → openssl rand -hex 32   (danach nie mehr ändern!)
-#   ADMIN_PASSWORD  → Passwort für den lokalen Admin
-#   BASE_URL        → Adresse, unter der calsync erreichbar ist
-docker compose up -d --build
+**1. `docker-compose.yml` anlegen** (in einem leeren Ordner, z. B. `~/calsync`):
+
+```yaml
+services:
+  calsync:
+    image: ghcr.io/aarondolenec/icloud-cal-sync:latest
+    container_name: calsync
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Europe/Berlin
 ```
 
-Dann `BASE_URL` öffnen (lokal: http://localhost:8000) und mit `ADMIN_USER` / `ADMIN_PASSWORD` anmelden.
+**2. Starten:**
 
-> **`SECRET_KEY` nicht mehr ändern.** Mit diesem Schlüssel werden die gespeicherten Kalender-Passwörter
-> verschlüsselt. Bei einem neuen Schlüssel müssen alle Passwörter neu eingegeben werden.
+```bash
+docker compose up -d
+docker logs calsync      # zeigt den EINRICHTUNGSCODE
+```
 
-Alle Daten liegen in `./data` (SQLite). Dieses Verzeichnis gehört ins Backup.
+**3. Im Browser `http://<server>:8000` öffnen.** Einrichtungscode eingeben und das Admin-Passwort festlegen.
+Fertig.
+
+Danach führt dich die Oberfläche weiter: Kalender-Konto verbinden, erste Quelle anlegen.
+Mailserver und Login über Authentik richtest du später unter **Admin** ein, auch das ohne Konfigurationsdatei.
+
+> **Backup:** Alles liegt im Ordner `./data`, auch der automatisch erzeugte Schlüssel `secret_key`, mit dem die
+> gespeicherten Kalender-Passwörter verschlüsselt sind. Den ganzen Ordner sichern.
+
+**Update:** `docker compose pull && docker compose up -d`
+
+Images gibt es für `linux/amd64` und `linux/arm64` (z. B. Raspberry Pi, Apple Silicon, viele NAS).
+Neben `latest` gibt es Versions-Tags (`1.2.3`, `1.2`, `1`) zum Festpinnen.
 
 ## Einrichtung
 
@@ -102,38 +126,36 @@ Duplikate anzulegen.
 
 ## Benutzer und Anmeldung
 
-### Lokaler Admin
+### Admin
 
-Wird aus `ADMIN_USER` / `ADMIN_PASSWORD` angelegt und ist immer Admin. Er ist auch als Notzugang gedacht,
-falls der OIDC-Anbieter nicht erreichbar ist.
+Das Admin-Konto legst du beim ersten Aufruf im Einrichtungsassistenten an. Es hat ein lokales Passwort und ist
+immer Admin. Es ist auch als Notzugang gedacht, falls der OIDC-Anbieter nicht erreichbar ist.
 
 ### Anmeldung über OIDC (z. B. Authentik)
 
-1. **Vorher (optional):** Als lokaler Admin unter **Admin → Anmeldung** die **Admin-Gruppe** festlegen
-   (z. B. `calsync-admins`). Mitglieder dieser Gruppe werden Admins, alle anderen normale Nutzer.
-   Das wird bei jedem Login neu bestimmt.
-2. **In Authentik:** *Applications → Providers → Create → OAuth2/OpenID Provider*
+1. **In Authentik:** *Applications → Providers → Create → OAuth2/OpenID Provider*
    - Client type: *Confidential*
-   - Redirect URI: `<BASE_URL>/auth/callback` (strict)
-   - Scopes: `openid`, `email`, `profile` (das Profil liefert die Gruppen, die E-Mail dient für Benachrichtigungen)
+   - Redirect URI: `<deine calsync-Adresse>/auth/callback` (wird unter **Admin** angezeigt)
+   - Scopes: `openid`, `email`, `profile`
 
    Dann eine *Application* anlegen (Slug z. B. `calsync`) und den Provider zuweisen. **Wer sich anmelden darf,
    regelst du in Authentik** (Policy/Gruppen-Bindung an der Application). calsync prüft das nicht noch einmal.
-3. **In `.env`:**
-   ```env
-   OIDC_DISCOVERY_URL=https://auth.example.com/application/o/calsync/.well-known/openid-configuration
-   OIDC_CLIENT_ID=…
-   OIDC_CLIENT_SECRET=…
-   OIDC_AUTO_REDIRECT=true      # /login leitet direkt weiter
-   OIDC_ADMIN_USERNAME=max      # dieser Authentik-Nutzer übernimmt das lokale Admin-Konto
-   ```
-4. `docker compose up -d`
+2. **In calsync unter Admin → Anmeldung über OIDC** eintragen:
+   - Discovery-URL, z. B. `https://auth.example.org/application/o/calsync/.well-known/openid-configuration`
+   - Client-ID und Client-Secret
+   - optional die **Admin-Gruppe** (z. B. `calsync-admins`): Mitglieder werden Admins, alle anderen normale
+     Nutzer. Das wird bei jedem Login neu bestimmt.
+   - optional: Login-Seite direkt zum Anbieter weiterleiten
 
-Jede Person bekommt beim ersten Login ein eigenes, leeres Konto und verbindet dort ihre eigene Apple-ID.
+   Beim Speichern prüft calsync, ob die Discovery-URL erreichbar ist.
+
+Der Authentik-Nutzer mit demselben Benutzernamen wie das Admin-Konto übernimmt beim ersten Login dieses Konto,
+inklusive aller Quellen. Ein anderer Name lässt sich ebenfalls unter **Admin** eintragen.
+
+Jede weitere Person bekommt beim ersten Login ein eigenes, leeres Konto und verbindet dort ihre eigene Apple-ID.
 Quellen, Freigaben, Links und Statistik sind pro Person getrennt.
 
-Mit `OIDC_AUTO_REDIRECT=true` bleibt der lokale Login unter `/login?local=1` erreichbar. Wird er nicht
-gebraucht, schaltet `LOCAL_LOGIN=false` ihn ab.
+Ist die Weiterleitung aktiv, bleibt der lokale Login unter `/login?local=1` erreichbar.
 
 ## E-Mail-Benachrichtigungen
 
@@ -173,34 +195,34 @@ oben in der Übersicht.
 Alle Links enthalten ein zufälliges Geheimnis. Wer den Link kennt, sieht die Termine. Bei Bedarf kann man einen
 neuen Link erzeugen, dann ist der alte ungültig.
 
-## Konfiguration (`.env`)
+## Konfiguration
+
+Alles Wichtige wird in der Oberfläche eingestellt: Adresse, OIDC, Admin-Gruppe und Mailserver unter **Admin**.
+Wer lieber Umgebungsvariablen nutzt (z. B. für Infrastructure-as-Code), kann sie setzen. Sie haben dann Vorrang
+und erscheinen in der Oberfläche gesperrt. Eine Vorlage liegt in [`.env.example`](.env.example).
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `SECRET_KEY` | – | **Pflicht.** Schlüssel für Sessions und Passwort-Verschlüsselung. Nie ändern. |
-| `BASE_URL` | `http://localhost:8000` | Öffentliche Adresse (Links, Cookies, OIDC-Redirect) |
-| `APP_TIMEZONE` | `Europe/Berlin` | Zeitzone für Erinnerungen und Anzeige |
+| `TZ` | `Europe/Berlin` | Zeitzone für Erinnerungen und Anzeige |
+| `PUID` / `PGID` | `1000` | Benutzer/Gruppe, dem `./data` gehört und unter dem calsync läuft (z. B. für NAS) |
+| `BASE_URL` | aus der Einrichtung | Öffentliche Adresse (Links, OIDC-Redirect) |
+| `SECRET_KEY` | automatisch (`data/secret_key`) | Schlüssel für Sessions und Passwort-Verschlüsselung |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | – | Admin per Umgebung anlegen statt per Assistent |
 | `LOCAL_LOGIN` | `true` | Lokalen Login erlauben |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | Lokaler Admin |
-| `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | – | OIDC aktivieren |
-| `OIDC_NAME` | `Authentik` | Name auf dem Login-Button |
-| `OIDC_AUTO_REDIRECT` | `false` | `/login` direkt zum OIDC-Anbieter weiterleiten |
-| `OIDC_ADMIN_USERNAME` | = `ADMIN_USER` | OIDC-Benutzername, der mit dem lokalen Admin verknüpft wird |
+| `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_AUTO_REDIRECT`, `OIDC_ADMIN_USERNAME` | – | OIDC per Umgebung statt Oberfläche |
 | `SYNC_WORKERS` | `3` | Parallele Syncs |
 | `SYNC_HUNG_MINUTES` | `30` | Danach gilt ein Sync als hängend → Neustart des Dienstes |
-
-Mailserver und Admin-Gruppe werden in der Oberfläche eingestellt (*Admin*).
 
 ## Betrieb
 
 - **Reverse Proxy:** calsync hinter einen Proxy mit HTTPS stellen (Traefik, Caddy, nginx, Pangolin …) und
-  `BASE_URL` auf die HTTPS-Adresse setzen. Ohne direkten Zugriff von außen kann die `ports:`-Zeile in
+  unter **Admin → Allgemein** die HTTPS-Adresse eintragen. Ohne direkten Zugriff von außen kann die `ports:`-Zeile in
   `docker-compose.yml` entfallen.
 - **Nur ein Container, ein Worker:** Der Zeitplaner läuft im Prozess. Mehrere Instanzen auf denselben Daten
   würden doppelt synchronisieren.
 - **Healthcheck:** `/healthz` meldet 503 nur bei eigenen Problemen (Datenbank, Zeitplaner), nicht bei
   Feed- oder iCloud-Störungen.
-- **Backup:** `./data` sichern (SQLite inkl. `-wal`/`-shm`).
+- **Backup:** `./data` komplett sichern (SQLite inkl. `-wal`/`-shm` und `secret_key`).
 
 ### Zuverlässigkeit
 
@@ -223,7 +245,9 @@ Mailserver und Admin-Gruppe werden in der Oberfläche eingestellt (*Admin*).
 
 ## Entwicklung
 
-Python 3.9+ (Docker-Image: `python:3.9-slim`).
+Python 3.9+ (Docker-Image: `python:3.9-slim`). Beiträge sind willkommen: Issues und Pull Requests.
+Die CI (GitHub Actions) führt bei jedem Push die Tests aus und veröffentlicht bei Push auf `main` bzw. bei einem
+Versions-Tag `vX.Y.Z` das Image auf ghcr.io.
 
 ```bash
 python3 -m venv .venv
@@ -266,7 +290,12 @@ app/
   templates/  Jinja2 + htmx + Pico.css
 dev/          Testumgebung (Radicale, Beispiel-Feeds, Test-OIDC)
 tests/        pytest
+.github/      CI: Tests + Multi-Arch-Image nach ghcr.io
 ```
 
 Neue Datenbank-Spalten werden beim Start automatisch ergänzt (`db.migrate()`). Sie brauchen dafür einen festen
 `default=`. Umbenennen oder Löschen von Spalten wird nicht unterstützt.
+
+## Lizenz
+
+[MIT](LICENSE)

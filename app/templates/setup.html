@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Einrichtung{% endblock %}
+{% block content %}
+<article style="max-width:520px;margin:2rem auto">
+  <header><h2>Willkommen bei calsync</h2>
+    <span class="muted small">Einmalige Einrichtung – lege das Admin-Konto an.</span></header>
+  <form method="post" action="/setup">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label>Einrichtungscode
+      <input name="code" required autocomplete="off" placeholder="XXXX-XXXX" style="font-family:var(--pico-font-family-monospace);text-transform:uppercase">
+      <small>Steht im Container-Log: <code>docker logs calsync</code> – oder in der Datei <code>setup-code.txt</code>
+        im Datenordner. Er verhindert, dass jemand anderes die Einrichtung übernimmt.</small></label>
+    <label>Admin-Benutzername <input name="username" value="admin" required autocomplete="username"></label>
+    <div class="grid-form">
+      <label>Passwort <input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+      <label>Passwort wiederholen <input type="password" name="password2" minlength="8" required autocomplete="new-password"></label>
+    </div>
+    <label>Adresse, unter der calsync erreichbar ist
+      <input name="base_url" id="base_url" value="{{ base }}" {% if base_locked %}readonly{% endif %} placeholder="https://calsync.example.org">
+      <small>Für Links in E-Mails und Kalender-Abos. {% if base_locked %}Per <code>BASE_URL</code> festgelegt.
+        {% else %}Später unter „Admin“ änderbar.{% endif %}</small></label>
+    <button type="submit" style="width:100%">Einrichten</button>
+  </form>
+</article>
+{% if not base_locked %}<script>
+  (function () { var f = document.getElementById("base_url"); if (f && location.origin.indexOf("http") === 0) f.value = location.origin; })();
+</script>{% endif %}
+{% endblock %}

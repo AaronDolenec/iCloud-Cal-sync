@@ -211,6 +211,13 @@ class AppConfig(Base):
     __tablename__ = "app_config"
     id: Mapped[int] = mapped_column(primary_key=True)
     oidc_admin_group: Mapped[str] = mapped_column(String(200), default="")   # Mitglieder werden Admins
+    base_url: Mapped[str] = mapped_column(String(300), default="")
+    oidc_discovery_url: Mapped[str] = mapped_column(String(500), default="")
+    oidc_client_id: Mapped[str] = mapped_column(String(300), default="")
+    oidc_client_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    oidc_name: Mapped[str] = mapped_column(String(100), default="")
+    oidc_auto_redirect: Mapped[bool] = mapped_column(Boolean, default=False)
+    oidc_admin_username: Mapped[str] = mapped_column(String(150), default="")
 
 
 def app_config(db):
