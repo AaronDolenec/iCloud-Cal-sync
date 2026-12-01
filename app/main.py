@@ -50,7 +50,8 @@ def load_runtime_config():
         except Exception:
             secret = ""
         settings.apply_runtime(c.base_url, c.oidc_discovery_url, c.oidc_client_id, secret, c.oidc_name,
-                               c.oidc_auto_redirect, c.oidc_admin_username)
+                               c.oidc_auto_redirect, c.oidc_admin_username, c.oidc_extra_scopes,
+                               c.oidc_groups_claim)
     rebuild_oauth()
 
 
@@ -132,7 +133,7 @@ def rebuild_oauth():
     client = OAuth()
     client.register("oidc", server_metadata_url=settings.OIDC_DISCOVERY_URL,
                     client_id=settings.OIDC_CLIENT_ID, client_secret=settings.OIDC_CLIENT_SECRET,
-                    client_kwargs={"scope": "openid email profile"})
+                    client_kwargs={"scope": settings.oidc_scopes()})
     oauth = client
 
 
@@ -348,6 +349,27 @@ async def login_oidc(request: Request):
         return redirect("/login")
 
 
+def claim_groups(info):
+    """Gruppen aus dem konfigurierten Claim lesen (Liste, Komma-String oder Liste von Objekten mit name)."""
+    raw = info
+    for part in (settings.OIDC_GROUPS_CLAIM or "groups").split("."):   # verschachtelt: realm_access.roles
+        raw = raw.get(part) if isinstance(raw, dict) else None
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if isinstance(raw, dict):
+        raw = list(raw)
+    out = []
+    for g in raw if isinstance(raw, (list, tuple)) else []:
+        if isinstance(g, dict):
+            g = g.get("name") or g.get("path") or ""
+        g = str(g).strip()
+        if g:
+            out.append(g)
+    return out
+
+
 def oidc_user(db, info):
     """Nutzer zu OIDC-Claims finden oder anlegen.
 
@@ -358,9 +380,7 @@ def oidc_user(db, info):
     sub = str(info.get("sub") or "")
     if not sub:
         raise ValueError("Antwort enthält keine Benutzer-ID (sub).")
-    groups = info.get("groups") or []
-    if isinstance(groups, str):
-        groups = [groups]
+    groups = claim_groups(info)
     uname = str(info.get("preferred_username") or info.get("email") or sub)[:140]
     u = db.scalar(select(User).where(User.oidc_sub == sub))
     if not u:
@@ -382,6 +402,9 @@ def oidc_user(db, info):
     admin_group = app_config(db).oidc_admin_group.strip()
     # Konten mit lokalem Passwort sind immer Admins (nur der Admin hat eins) → kein Aussperren möglich
     u.is_admin = bool(u.password_hash) or bool(admin_group and admin_group in groups)
+    if admin_group:
+        log.info("OIDC-Login %s: Claim '%s' = %s → %s", uname, settings.OIDC_GROUPS_CLAIM, groups or "(fehlt)",
+                 "Admin" if u.is_admin else "Nutzer")
     db.commit()
     return u
 
@@ -393,8 +416,20 @@ async def auth_callback(request: Request, db=Depends(get_db)):
     try:
         token = await oauth.oidc.authorize_access_token(request)
         info = dict(token.get("userinfo") or {})
-        if not info.get("sub"):
-            info.update(await oauth.oidc.userinfo(token=token))
+        # Viele Anbieter (z. B. Authentik ohne „Include claims in id_token“) liefern Gruppen & Co. nur
+        # am Userinfo-Endpunkt → immer abfragen und ergänzen.
+        try:
+            extra = dict(await oauth.oidc.userinfo(token=token))
+            if info.get("sub") and extra.get("sub") not in (None, info["sub"]):
+                raise ValueError("Userinfo gehört zu anderem Benutzer")
+            for k, v in extra.items():
+                info.setdefault(k, v)
+        except ValueError:
+            raise
+        except Exception as e:
+            if not info.get("sub"):
+                raise
+            log.warning("OIDC-Userinfo nicht abrufbar (%s) – nur Claims aus dem ID-Token", type(e).__name__)
         u = oidc_user(db, info)
     except Exception as e:
         log.exception("OIDC-Callback fehlgeschlagen")
@@ -1190,6 +1225,7 @@ def admin_general_save(request: Request, base_url: str = Form(""), user=Depends(
 def admin_auth_save(request: Request, oidc_admin_group: str = Form(""), oidc_discovery_url: str = Form(""),
                     oidc_client_id: str = Form(""), oidc_client_secret: str = Form(""), oidc_name: str = Form(""),
                     oidc_auto_redirect: str = Form(""), oidc_admin_username: str = Form(""),
+                    oidc_extra_scopes: str = Form(""), oidc_groups_claim: str = Form(""),
                     user=Depends(require_admin), db=Depends(get_db)):
     c = app_config(db)
     c.oidc_admin_group = oidc_admin_group.strip()[:200]
@@ -1200,6 +1236,8 @@ def admin_auth_save(request: Request, oidc_admin_group: str = Form(""), oidc_dis
     c.oidc_name = oidc_name.strip()[:100]
     c.oidc_auto_redirect = oidc_auto_redirect == "on"
     c.oidc_admin_username = oidc_admin_username.strip()[:150]
+    c.oidc_extra_scopes = " ".join(oidc_extra_scopes.replace(",", " ").split())[:300]
+    c.oidc_groups_claim = oidc_groups_claim.strip()[:100]
     db.commit()
     load_runtime_config()
     msg = "Gespeichert."

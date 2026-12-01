@@ -23,7 +23,16 @@ button.link:hover { text-decoration: underline; }
 .row-actions { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }
 .row-actions > * { margin: 0; width: auto; }
 .btn-sm { padding: .3rem .7rem; font-size: .85rem; width: auto; margin: 0; }
-.grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 1rem; align-items: end; }
+/* Felder nebeneinander: Beschriftung, Eingabefeld und Hinweis liegen je Zeile auf einer Höhe –
+   auch wenn Beschriftungen umbrechen oder nur manche Felder einen Hinweis haben (subgrid). */
+.grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); column-gap: 1rem;
+  row-gap: 0; align-items: start; }
+@supports (grid-template-rows: subgrid) {
+  .grid-form > label:not(:has(> input[type="checkbox"])) { display: grid; grid-row: span 3;
+    grid-template-rows: subgrid; row-gap: 0; align-items: end; }
+  .grid-form > label > small { align-self: start; }
+  .grid-form > label:has(> input[type="checkbox"]) { grid-row: span 3; align-self: center; }
+}
 .chips { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
 .chips li { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: .5rem;
   padding: .5rem .8rem; border: 1px solid var(--pico-muted-border-color); border-radius: var(--pico-border-radius); }
@@ -64,7 +73,7 @@ article header h2, article header h3 { margin: 0; }
 a.badge { text-decoration: none; }
 .copy-row { display: flex; gap: .5rem; align-items: center; }
 .copy-row input { margin: 0; font-family: var(--pico-font-family-monospace); font-size: .8rem; }
-.copy-row button { width: auto; margin: 0; }
+.copy-row button { width: auto; margin: 0; white-space: nowrap; flex-shrink: 0; }
 .bar { display: flex; height: .9rem; min-width: 2px; border-radius: 3px; overflow: hidden;
   background: var(--pico-muted-border-color); }
 .bar .done { background: var(--accent-ok); }

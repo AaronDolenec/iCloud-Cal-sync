@@ -13,6 +13,7 @@ class FakeOIDC:
 
     def __init__(self):
         self.info = {}
+        self.userinfo_extra = {}
         self.fail = False
 
     async def authorize_redirect(self, request, redirect_uri):
@@ -24,7 +25,7 @@ class FakeOIDC:
         return {"userinfo": dict(self.info)}
 
     async def userinfo(self, token):
-        return {}
+        return dict(self.userinfo_extra)
 
 
 class FakeOAuth:
@@ -160,3 +161,49 @@ def test_datentrennung(oidc):
         db.delete(db.get(CalendarShare, share_id))
         db.commit()
     assert len(set(tokens)) == 2
+
+
+# ---------------------------------------------------------------- Gruppen-Claim & Scopes
+def _is_admin(username):
+    with SessionLocal() as db:
+        return db.query(User).filter_by(username=username).one().is_admin
+
+
+def test_gruppen_nur_am_userinfo_endpunkt(oidc):
+    """Authentik ohne „Include claims in id_token“: Gruppen kommen nur über /userinfo."""
+    _admin_group("calsync-admins")
+    oidc.info = {"sub": "sub-ui", "preferred_username": "ui-admin", "email": "ui@example.org"}
+    oidc.userinfo_extra = {"sub": "sub-ui", "groups": ["calsync-admins"]}
+    c = TestClient(main.app)
+    c.get("/login/oidc")
+    assert _is_admin("ui-admin")
+
+
+def test_userinfo_fremder_sub_wird_abgelehnt(oidc):
+    oidc.info = {"sub": "sub-a", "preferred_username": "anna"}
+    oidc.userinfo_extra = {"sub": "sub-b", "groups": ["calsync-admins"]}
+    c = TestClient(main.app)
+    r = c.get("/login/oidc")
+    with SessionLocal() as db:
+        assert db.query(User).filter_by(oidc_sub="sub-a").first() is None
+
+
+def test_eigener_gruppen_claim(oidc, monkeypatch):
+    _admin_group("calsync-admins")
+    monkeypatch.setattr(settings, "OIDC_GROUPS_CLAIM", "realm_access.roles")
+    oidc.info = {"sub": "sub-kc", "preferred_username": "kc", "realm_access": {"roles": ["calsync-admins"]}}
+    c = TestClient(main.app)
+    c.get("/login/oidc")
+    assert _is_admin("kc")
+
+
+def test_claim_groups_formate(monkeypatch):
+    monkeypatch.setattr(settings, "OIDC_GROUPS_CLAIM", "groups")
+    assert main.claim_groups({"groups": "a, b"}) == ["a", "b"]
+    assert main.claim_groups({"groups": [{"name": "a"}, "b"]}) == ["a", "b"]
+    assert main.claim_groups({}) == []
+
+
+def test_zusaetzliche_scopes(monkeypatch):
+    monkeypatch.setattr(settings, "OIDC_EXTRA_SCOPES", "groups, email offline_access")
+    assert settings.oidc_scopes() == "openid email profile groups offline_access"

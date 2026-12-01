@@ -218,6 +218,8 @@ class AppConfig(Base):
     oidc_name: Mapped[str] = mapped_column(String(100), default="")
     oidc_auto_redirect: Mapped[bool] = mapped_column(Boolean, default=False)
     oidc_admin_username: Mapped[str] = mapped_column(String(150), default="")
+    oidc_extra_scopes: Mapped[str] = mapped_column(String(300), default="")
+    oidc_groups_claim: Mapped[str] = mapped_column(String(100), default="")
 
 
 def app_config(db):

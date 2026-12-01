@@ -21,7 +21,7 @@
     <span class="muted small">Wer sich anmelden darf, regelst du beim OIDC-Anbieter (z. B. Authentik: Application → Policy/Gruppen-Bindung).
       calsync prüft das nicht noch einmal. Jede Person bekommt beim ersten Login ein eigenes Konto.</span></header>
   <p class="small">{% if settings.OIDC_ENABLED %}<span class="badge ok">aktiv</span>{% else %}<span class="badge off">aus</span>{% endif %}
-    Redirect-URI beim Anbieter eintragen: <code>{{ callback_url }}</code> · Scopes: <code>openid email profile</code></p>
+    Redirect-URI beim Anbieter eintragen: <code>{{ callback_url }}</code> · Scopes: <code>{{ settings.oidc_scopes() }}</code></p>
   {% if "OIDC_DISCOVERY_URL" in locked or "OIDC_CLIENT_ID" in locked %}<p class="small muted">Einige Werte sind per Umgebungsvariable festgelegt und hier gesperrt.</p>{% endif %}
   <form method="post" action="/admin/auth">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -47,6 +47,12 @@
       <input name="oidc_admin_group" value="{{ app_cfg.oidc_admin_group }}" placeholder="z. B. calsync-admins">
       <small>Mitglieder dieser Gruppe sind Admins, alle anderen normale Nutzer. Wird bei jedem Login neu bestimmt.
         Das lokale Admin-Konto bleibt immer Admin.</small></label>
+    <div class="grid-form">
+      {{ field("oidc_extra_scopes", "Zusätzliche Scopes", settings.OIDC_EXTRA_SCOPES, "z. B. groups",
+               hint="Werden zusätzlich zu openid email profile angefragt (mit Leerzeichen getrennt).") }}
+      {{ field("oidc_groups_claim", "Claim mit den Gruppen", settings.OIDC_GROUPS_CLAIM, "groups",
+               hint="Name des Claims, in dem die Gruppen stehen. Verschachtelt mit Punkt, z. B. realm_access.roles.") }}
+    </div>
     <label><input type="checkbox" name="oidc_auto_redirect" {% if settings.OIDC_AUTO_REDIRECT %}checked{% endif %}
                   {% if 'OIDC_AUTO_REDIRECT' in locked %}disabled{% endif %}>
       Login-Seite direkt zum Anbieter weiterleiten (lokaler Zugang dann über <code>/login?local=1</code>)</label>

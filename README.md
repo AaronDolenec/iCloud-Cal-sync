@@ -145,6 +145,9 @@ immer Admin. Es ist auch als Notzugang gedacht, falls der OIDC-Anbieter nicht er
    - Client-ID und Client-Secret
    - optional die **Admin-Gruppe** (z. B. `calsync-admins`): Mitglieder werden Admins, alle anderen normale
      Nutzer. Das wird bei jedem Login neu bestimmt.
+   - optional **zusätzliche Scopes** (z. B. `groups`), falls dein Anbieter die Gruppen nur über einen eigenen
+     Scope herausgibt, und der **Claim mit den Gruppen** (Standard `groups`; verschachtelt mit Punkt, z. B.
+     `realm_access.roles`)
    - optional: Login-Seite direkt zum Anbieter weiterleiten
 
    Beim Speichern prüft calsync, ob die Discovery-URL erreichbar ist.
@@ -156,6 +159,13 @@ Jede weitere Person bekommt beim ersten Login ein eigenes, leeres Konto und verb
 Quellen, Freigaben, Links und Statistik sind pro Person getrennt.
 
 Ist die Weiterleitung aktiv, bleibt der lokale Login unter `/login?local=1` erreichbar.
+
+**Admin-Gruppe greift nicht?** calsync liest die Claims aus dem ID-Token und zusätzlich vom Userinfo-Endpunkt. Bei
+gesetzter Admin-Gruppe steht nach jedem Login im Log (`docker logs calsync`), welche Gruppen ankamen, z. B.
+`OIDC-Login max: Claim 'groups' = (fehlt) → Nutzer`. Steht dort „(fehlt)“, gibt der Anbieter die Gruppen nicht
+heraus. In Authentik muss dann am Provider unter *Advanced protocol settings → Scopes* eine Zuordnung ausgewählt
+sein, die `groups` liefert (die Standard-Zuordnung für `profile` tut das). Eine eigene Zuordnung trägst du
+zusätzlich unter **Zusätzliche Scopes** ein.
 
 ## E-Mail-Benachrichtigungen
 
@@ -209,7 +219,7 @@ und erscheinen in der Oberfläche gesperrt. Eine Vorlage liegt in [`.env.example
 | `SECRET_KEY` | automatisch (`data/secret_key`) | Schlüssel für Sessions und Passwort-Verschlüsselung |
 | `ADMIN_USER` / `ADMIN_PASSWORD` | – | Admin per Umgebung anlegen statt per Assistent |
 | `LOCAL_LOGIN` | `true` | Lokalen Login erlauben |
-| `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_AUTO_REDIRECT`, `OIDC_ADMIN_USERNAME` | – | OIDC per Umgebung statt Oberfläche |
+| `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_AUTO_REDIRECT`, `OIDC_ADMIN_USERNAME`, `OIDC_EXTRA_SCOPES`, `OIDC_GROUPS_CLAIM` | – | OIDC per Umgebung statt Oberfläche |
 | `SYNC_WORKERS` | `3` | Parallele Syncs |
 | `SYNC_HUNG_MINUTES` | `30` | Danach gilt ein Sync als hängend → Neustart des Dienstes |
 

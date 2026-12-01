@@ -82,9 +82,13 @@ def test_oidc_in_der_oberflaeche(client, monkeypatch):
     monkeypatch.setattr(main, "oauth", main.oauth)
     r = web.post("/admin/auth", {"oidc_discovery_url": "http://127.0.0.1:1/.well-known/openid-configuration",
                                  "oidc_client_id": "calsync", "oidc_client_secret": "geheim", "oidc_name": "Firmen-SSO",
-                                 "oidc_auto_redirect": "on"})
+                                 "oidc_auto_redirect": "on", "oidc_extra_scopes": "groups,offline_access",
+                                 "oidc_groups_claim": "roles"})
     assert "Discovery-URL ist nicht erreichbar" in r.text     # gespeichert, aber gewarnt
     assert settings.OIDC_ENABLED and settings.OIDC_NAME == "Firmen-SSO" and main.oauth is not None
+    assert settings.oidc_scopes() == "openid email profile groups offline_access"
+    assert settings.OIDC_GROUPS_CLAIM == "roles"
+    assert "openid email profile groups offline_access" in web.get("/admin").text
     with SessionLocal() as db:
         assert app_config(db).oidc_client_secret_enc and "geheim" not in app_config(db).oidc_client_secret_enc
     c = TestClient(main.app)
@@ -93,6 +97,7 @@ def test_oidc_in_der_oberflaeche(client, monkeypatch):
     # wieder ausschalten
     web.post("/admin/auth", {"oidc_discovery_url": "", "oidc_client_id": ""})
     assert not settings.OIDC_ENABLED and main.oauth is None
+    assert settings.OIDC_GROUPS_CLAIM == "groups" and settings.OIDC_EXTRA_SCOPES == ""
     settings.apply_runtime()
 
 

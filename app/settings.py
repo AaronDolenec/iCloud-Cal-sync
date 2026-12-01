@@ -51,7 +51,8 @@ SECRET_KEY = _load_secret_key()
 
 # Per Umgebung gesetzte Werte haben Vorrang und sind in der Oberfläche gesperrt.
 ENV_LOCKED = {k for k in ("BASE_URL", "OIDC_DISCOVERY_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_NAME",
-                          "OIDC_AUTO_REDIRECT", "OIDC_ADMIN_USERNAME") if os.environ.get(k)}
+                          "OIDC_AUTO_REDIRECT", "OIDC_ADMIN_USERNAME", "OIDC_EXTRA_SCOPES",
+                          "OIDC_GROUPS_CLAIM") if os.environ.get(k)}
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:8000").rstrip("/")
 APP_TZ = ZoneInfo(os.environ.get("APP_TIMEZONE") or os.environ.get("TZ") or "Europe/Berlin")
@@ -71,6 +72,20 @@ OIDC_ENABLED = bool(OIDC_DISCOVERY_URL and OIDC_CLIENT_ID)
 OIDC_AUTO_REDIRECT = _bool("OIDC_AUTO_REDIRECT", False)
 # Authentik-Benutzername, der mit dem lokalen Admin-Konto verknüpft wird (leer: gleicher Name wie der Admin)
 OIDC_ADMIN_USERNAME = os.environ.get("OIDC_ADMIN_USERNAME", "")
+# Zusätzlich angefragte Scopes (Leerzeichen/Komma-getrennt), z. B. "groups" bei eigener Scope-Zuordnung
+OIDC_EXTRA_SCOPES = os.environ.get("OIDC_EXTRA_SCOPES", "")
+# Claim, der die Gruppen enthält (für die Admin-Gruppe)
+OIDC_GROUPS_CLAIM = os.environ.get("OIDC_GROUPS_CLAIM", "groups")
+BASE_SCOPES = ("openid", "email", "profile")
+
+
+def oidc_scopes():
+    """Angefragte Scopes: openid email profile + zusätzliche (ohne Dubletten)."""
+    out = list(BASE_SCOPES)
+    for sc in OIDC_EXTRA_SCOPES.replace(",", " ").split():
+        if sc not in out:
+            out.append(sc)
+    return " ".join(out)
 
 SCHEDULER_ENABLED = _bool("SCHEDULER_ENABLED", True)
 SYNC_WORKERS = max(1, int(os.environ.get("SYNC_WORKERS", "3")))       # parallele Syncs
@@ -79,15 +94,17 @@ MAX_BACKOFF_MINUTES = 360   # bei wiederholten Fehlern höchstens alle 6 Std. er
 
 
 def apply_runtime(base_url="", oidc_discovery_url="", oidc_client_id="", oidc_client_secret="", oidc_name="",
-                  oidc_auto_redirect=False, oidc_admin_username=""):
+                  oidc_auto_redirect=False, oidc_admin_username="", oidc_extra_scopes="", oidc_groups_claim=""):
     """In der Oberfläche gespeicherte Werte übernehmen (Umgebungsvariablen haben Vorrang)."""
     g = globals()
     values = {"BASE_URL": (base_url or "").rstrip("/"), "OIDC_DISCOVERY_URL": oidc_discovery_url,
               "OIDC_CLIENT_ID": oidc_client_id, "OIDC_CLIENT_SECRET": oidc_client_secret,
-              "OIDC_NAME": oidc_name, "OIDC_ADMIN_USERNAME": oidc_admin_username}
+              "OIDC_NAME": oidc_name, "OIDC_ADMIN_USERNAME": oidc_admin_username,
+              "OIDC_EXTRA_SCOPES": oidc_extra_scopes, "OIDC_GROUPS_CLAIM": oidc_groups_claim}
     for k, v in values.items():
         if k not in ENV_LOCKED:
-            g[k] = v or {"BASE_URL": "http://localhost:8000", "OIDC_NAME": "Authentik"}.get(k, "")
+            g[k] = v or {"BASE_URL": "http://localhost:8000", "OIDC_NAME": "Authentik",
+                             "OIDC_GROUPS_CLAIM": "groups"}.get(k, "")
     if "OIDC_AUTO_REDIRECT" not in ENV_LOCKED:
         g["OIDC_AUTO_REDIRECT"] = bool(oidc_auto_redirect)
     g["OIDC_ENABLED"] = bool(g["OIDC_DISCOVERY_URL"] and g["OIDC_CLIENT_ID"])
