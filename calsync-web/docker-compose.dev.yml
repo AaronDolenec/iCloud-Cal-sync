@@ -1,0 +1,52 @@
+# Lokale Test-Umgebung (ohne iCloud):  docker compose -f docker-compose.dev.yml up -d --build
+#   calsync            → http://localhost:8000   (admin / dev)
+#   Kalender-Übersicht → http://localhost:8081
+# In calsync als Konto: CalDAV-URL http://devtools:5232/ · Benutzer test · Passwort beliebig
+# Feeds: http://devtools:8081/dienstplan.ics  und  http://devtools:8081/hochschule.ics
+# Login: automatische Weiterleitung zum Test-Authentik (Nutzer wählbar); lokaler Notzugang: /login?local=1
+#   „max“ wird mit dem lokalen admin verknüpft, „erika“/„kind“ bekommen eigene Konten.
+#   Admin-Gruppe im Admin-Bereich auf „calsync-admins“ setzen, um Gruppen-Admins zu testen.
+#   Zweiter CalDAV-Benutzer: http://devtools:5232/ · Benutzer erika (Kalender „Privat“)
+# Mails: Admin → Mailserver: Server mailpit, Port 1025, Verschlüsselung keine → Posteingang http://localhost:8025
+#   Widerrufenes App-Passwort simulieren: Konto-URL auf http://devtools:8081/caldav-401/ setzen
+services:
+  calsync:
+    build: .
+    image: calsync-web:dev
+    environment:
+      TZ: Europe/Berlin
+      SECRET_KEY: dev-nur-lokal
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: dev
+      BASE_URL: http://localhost:8000
+      DATABASE_URL: sqlite:////data/calsync.db
+      OIDC_NAME: Test-Authentik
+      OIDC_DISCOVERY_URL: http://devtools:8081/.well-known/openid-configuration
+      OIDC_CLIENT_ID: calsync
+      OIDC_CLIENT_SECRET: dev
+      OIDC_ADMIN_USERNAME: max
+      OIDC_AUTO_REDIRECT: "true"
+    restart: unless-stopped
+    volumes:
+      - ./data-dev:/data
+    ports:
+      - "8000:8000"
+    depends_on: [devtools]
+
+  devtools:
+    image: python:3.9-slim
+    environment:
+      TZ: Europe/Berlin
+      PYTHONUNBUFFERED: "1"
+    command: sh -c "pip install -q --root-user-action=ignore radicale 'caldav>=2.1,<3' authlib && python /devtools/devserver.py"
+    volumes:
+      - ./dev:/devtools:ro
+      - ./data-dev/radicale:/tmp/radicale   # Kalenderdaten bleiben beim Neubau erhalten
+    ports:
+      - "8081:8081"
+      - "5232:5232"
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "8025:8025"

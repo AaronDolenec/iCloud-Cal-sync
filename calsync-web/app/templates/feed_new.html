@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Neue Quelle{% endblock %}
+{% block content %}
+<p><a href="/">← Quellen</a></p>
+<article>
+  <header><h2>Neue Quelle</h2></header>
+  {% if not accounts %}<p class="flash error">Lege zuerst unter <a href="/accounts">Konten</a> ein Kalender-Konto an.</p>{% endif %}
+  <form method="post" action="/feeds">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label>Name <input name="name" placeholder="z. B. Schichtplan" required></label>
+    <label>ICS-/Webcal-Link <input name="url" type="text" placeholder="webcal://… oder https://…" required></label>
+    <div class="grid-form">
+      <label>Konto
+        <select name="account_id" hx-get="/calendars" hx-target="#cal-select" hx-trigger="change, load" hx-include="this">
+          <option value="">– wählen –</option>
+          {% for a in accounts %}<option value="{{ a.id }}" {% if loop.first %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
+        </select></label>
+      <label>Zielkalender <span class="htmx-indicator" aria-busy="true"></span>
+        <select name="calendar_url" id="cal-select"><option value="">– erst Konto wählen –</option></select></label>
+    </div>
+    <label>Kürzel <span class="muted small">(optional, Teil der Event-ID; z. B. „schichten“)</span>
+      <input name="key" pattern="[a-z0-9\-]*" placeholder="automatisch aus Name"></label>
+    <button type="submit">Anlegen &amp; weiter</button>
+  </form>
+  <p class="small muted">Die Quelle startet <strong>pausiert</strong>. Erst nach Filter, Erinnerungen und Vorschau aktivieren.</p>
+</article>
+{% endblock %}

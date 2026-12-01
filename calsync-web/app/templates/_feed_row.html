@@ -1,0 +1,19 @@
+<div class="feed-card" id="feed-row-{{ f.id }}">
+  <div class="feed-main">
+    <a href="/feeds/{{ f.id }}"><strong>{{ f.name }}</strong></a>
+    {% if not f.enabled %}<span class="badge off">pausiert</span>
+    {% elif f.last_status == "ok" %}<span class="badge ok">OK</span>
+    {% elif f.last_status == "error" %}<span class="badge error">Fehler</span>
+    {% elif f.last_status == "warning" %}<span class="badge warning">Warnung</span>
+    {% else %}<span class="badge">{{ f.last_status }}</span>{% endif %}
+    {% set nconf = (f.conflicts|fromjson)|length %}
+    {% if f.check_conflicts and nconf %}<a href="/feeds/{{ f.id }}#konflikte" class="badge warning" title="Überschneidungen mit anderen Terminen">⚠ {{ nconf }} Überschneidung{{ "en" if nconf > 1 }}</a>{% endif %}
+    <div class="muted small">→ {{ f.calendar_name or "kein Zielkalender" }}{% if f.account %} ({{ f.account.name }}){% endif %}
+      · {{ f.rules|length }} Filter · {{ f.alarms|length }} Erinnerung(en)
+      · Sync {{ f.last_sync_at|ago }}{% if f.enabled %}, alle {{ f.interval_minutes }} Min.{% endif %}</div>
+    {% if f.last_status in ("error","warning") and f.last_error %}<div class="small error">{{ f.last_error[:160] }}</div>{% endif %}
+  </div>
+  <button class="btn-sm secondary outline" hx-post="/feeds/{{ f.id }}/sync" hx-target="#feed-row-{{ f.id }}"
+          hx-swap="outerHTML" {% if not f.calendar_url %}disabled{% endif %}>
+    <span class="htmx-indicator" aria-busy="true"></span> Sync</button>
+</div>

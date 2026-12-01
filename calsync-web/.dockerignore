@@ -1,0 +1,7 @@
+data/
+data-dev/
+.env
+.venv/
+tests/
+dev/
+**/__pycache__/

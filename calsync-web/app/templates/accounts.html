@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Konten{% endblock %}
+{% block content %}
+<h2>Kalender-Konten</h2>
+{% if accounts %}
+<ul class="chips">
+  {% for a in accounts %}
+  <li><span><a href="/accounts/{{ a.id }}"><strong>{{ a.name }}</strong></a>
+    <span class="muted small">· {{ a.username }} · {{ a.url }}</span>
+    {% if a.password_missing %}<span class="badge warning">Passwort fehlt</span>{% endif %}</span>
+    <span class="muted small">{{ a.feeds|length }} Quelle(n)</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+<article>
+  <header><h3>Neues Konto</h3></header>
+  <form method="post" action="/accounts">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="grid-form">
+      <label>Name <input name="name" placeholder="Mein iCloud" required></label>
+      <label>CalDAV-URL <input name="url" value="https://caldav.icloud.com/" required></label>
+      <label>Benutzer (Apple-ID) <input name="username" autocomplete="off" required></label>
+      <label>App-spezifisches Passwort <input name="password" type="password" autocomplete="new-password" required></label>
+    </div>
+    <p class="small muted">iCloud: Unter <em>account.apple.com → Anmeldung und Sicherheit → App-spezifische Passwörter</em>
+      ein Passwort erzeugen. Dein normales Apple-ID-Passwort funktioniert nicht. Passwörter werden verschlüsselt gespeichert.</p>
+    <button type="submit">Konto speichern</button>
+  </form>
+</article>
+{% endblock %}

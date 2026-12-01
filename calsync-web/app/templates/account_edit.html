@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ a.name }}{% endblock %}
+{% block content %}
+<p><a href="/accounts">← Konten</a></p>
+<article>
+  <header><h2>{{ a.name }}</h2></header>
+  {% if a.password_missing %}<p class="flash error">Für dieses Konto ist kein Passwort gespeichert (z. B. nach Import). Bitte unten eintragen.</p>{% endif %}
+  <form method="post" action="/accounts/{{ a.id }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="grid-form">
+      <label>Name <input name="name" value="{{ a.name }}" required></label>
+      <label>CalDAV-URL <input name="url" value="{{ a.url }}" required></label>
+      <label>Benutzer <input name="username" value="{{ a.username }}" required></label>
+      <label>Neues Passwort <input name="password" type="password" placeholder="leer = unverändert" autocomplete="new-password"></label>
+    </div>
+    <button type="submit">Speichern</button>
+  </form>
+</article>
+<article>
+  <header><h3>Verbindung testen</h3></header>
+  <button class="secondary" hx-post="/accounts/{{ a.id }}/test" hx-target="#test-result">
+    <span class="htmx-indicator" aria-busy="true"></span> Kalender abrufen</button>
+  <div id="test-result" style="margin-top:1rem"></div>
+</article>
+<details>
+  <summary class="error">Konto löschen</summary>
+  <form method="post" action="/accounts/{{ a.id }}/delete" onsubmit="return confirm('Konto wirklich löschen?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <p class="small">Geht nur, wenn keine Quelle das Konto nutzt. Events im Kalender bleiben bestehen.</p>
+    <button class="danger">Konto löschen</button>
+  </form>
+</details>
+{% endblock %}

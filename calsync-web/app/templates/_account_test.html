@@ -1,0 +1,3 @@
+{% if err %}<p class="flash error">Verbindung fehlgeschlagen: {{ err }}</p>
+{% else %}<p class="flash">Verbindung OK – {{ cals|length }} Kalender gefunden:</p>
+<ul>{% for url, name in cals %}<li>{{ name }}</li>{% endfor %}</ul>{% endif %}

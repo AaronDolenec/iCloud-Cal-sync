@@ -1,0 +1,4 @@
+{% if err %}<option value="">Fehler: {{ err[:80] }}</option>
+{% else %}<option value="">– Kalender wählen –</option>
+{% for url, name in cals %}<option value="{{ url }}" {% if url == selected %}selected{% endif %}>{{ name }}</option>{% endfor %}
+{% endif %}

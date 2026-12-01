@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}{{ f.name }}{% endblock %}
+{% block content %}
+<p><a href="/">← Quellen</a></p>
+<article>
+  <header>
+    <div class="row-actions" style="justify-content:space-between;align-items:center">
+      <div>
+        <h2>{{ f.name }}</h2>
+        <span class="muted small">
+          {% if f.enabled %}<span class="badge ok">aktiv</span>{% else %}<span class="badge off">pausiert</span>{% endif %}
+          → {{ f.calendar_name or "kein Zielkalender" }} · {{ n_events }} Events verwaltet · letzter Sync {{ f.last_sync_at|ago }}
+        </span>
+      </div>
+      <div class="row-actions">
+        <button class="btn-sm secondary outline" hx-post="/feeds/{{ f.id }}/dryrun" hx-target="#run-result"
+                {% if not f.calendar_url %}disabled{% endif %}>
+          <span class="htmx-indicator" aria-busy="true"></span> Probelauf</button>
+        <button class="btn-sm" hx-post="/feeds/{{ f.id }}/sync" hx-target="#run-result"
+                hx-confirm="Jetzt in „{{ f.calendar_name }}“ schreiben?" {% if not f.calendar_url %}disabled{% endif %}>
+          <span class="htmx-indicator" aria-busy="true"></span> Jetzt syncen</button>
+      </div>
+    </div>
+  </header>
+  {% if f.last_status in ("error", "warning") and f.last_error %}<p class="flash error">{{ f.last_error }}</p>{% endif %}
+  <div id="run-result"></div>
+</article>
+
+{% if f.check_conflicts and conflicts %}
+<article id="konflikte">
+  <header><h3>⚠ Überschneidungen ({{ conflicts|length }})</h3>
+    <span class="muted small">Stand letzter Sync – diese Termine liegen zeitgleich mit anderen Terminen in „{{ f.calendar_name }}“.</span></header>
+  <div class="overflow">
+  <table>
+    <thead><tr><th>Termin</th><th>Überschneidet sich mit</th></tr></thead>
+    <tbody>
+    {% for c in conflicts %}
+    <tr><td><strong>{{ c.summary }}</strong><br><span class="small">{{ c.start|dt }}–{{ c.end|hm }}</span></td>
+        <td>{{ c.other }}<br><span class="small">{{ c.other_start|dt }}–{{ c.other_end|hm }}</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</article>
+{% endif %}
+
+<form method="post" action="/feeds/{{ f.id }}">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<article>
+  <header><h3>Allgemein</h3></header>
+  <label><input type="checkbox" role="switch" name="enabled" {% if f.enabled %}checked{% endif %}>
+    Automatisch synchronisieren</label>
+  <div class="grid-form">
+    <label>Name <input name="name" value="{{ f.name }}" required></label>
+    <label>Kürzel <input name="key" value="{{ f.key }}" pattern="[a-z0-9\-]+" {% if n_events %}readonly{% endif %}></label>
+  </div>
+  <label>ICS-/Webcal-Link <input name="url" value="{{ f.url }}" required></label>
+  <div class="grid-form">
+    {% if n_events %}
+      <input type="hidden" name="account_id" value="{{ f.account_id or '' }}">
+      <input type="hidden" name="calendar_url" value="{{ f.calendar_url }}">
+      <label>Konto <input value="{{ f.account.name if f.account else '' }}" disabled></label>
+      <label>Zielkalender <input value="{{ f.calendar_name }}" disabled>
+        <small>Zum Umstellen erst unten „Events löschen“.</small></label>
+    {% else %}
+      <label>Konto
+        <select name="account_id" hx-get="/calendars?selected={{ f.calendar_url|urlencode }}" hx-target="#cal-select"
+                hx-trigger="change, load" hx-include="this">
+          <option value="">– wählen –</option>
+          {% for a in accounts %}<option value="{{ a.id }}" {% if a.id == f.account_id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
+        </select></label>
+      <label>Zielkalender <span class="htmx-indicator" aria-busy="true"></span>
+        <select name="calendar_url" id="cal-select">
+          {% if f.calendar_url %}<option value="{{ f.calendar_url }}" selected>{{ f.calendar_name }}</option>
+          {% else %}<option value="">– erst Konto wählen –</option>{% endif %}
+        </select></label>
+    {% endif %}
+  </div>
+  <div class="grid-form">
+    <label>Intervall (Min.) <input type="number" name="interval_minutes" min="5" value="{{ f.interval_minutes }}"></label>
+    <label>Vergangene Tage übernehmen <input type="number" name="past_days" min="0" value="{{ f.past_days }}"></label>
+  </div>
+  <label><input type="checkbox" name="check_conflicts" {% if f.check_conflicts %}checked{% endif %}>
+    Überschneidungen mit anderen Terminen im Zielkalender melden</label>
+  <small class="muted">Geprüft werden Termine mit Uhrzeit, die nicht von dieser Quelle stammen. Ganztägige und als „frei“ markierte Termine zählen nicht.</small>
+</article>
+
+<article>
+  <header><h3>Anpassungen</h3></header>
+  <fieldset>
+    <legend>Felder entfernen</legend>
+    {% for key, label in REMOVABLE.items() %}
+      <label style="display:inline-block;margin-right:1rem"><input type="checkbox" name="remove_properties" value="{{ key }}"
+        {% if key in f.removed %}checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+  <div class="grid-form">
+    <label>Titel: suchen (Regex) <input name="title_regex" value="{{ f.title_regex }}" placeholder="z. B. ^(Mo|Di|Mi|Do|Fr|Sa|So)\s+"></label>
+    <label>…ersetzen durch <input name="title_replace" value="{{ f.title_replace }}" placeholder="leer = entfernen"></label>
+    <label>Präfix vor Titel <input name="summary_prefix" value="{{ f.summary_prefix }}" placeholder="z. B. 🏥 "></label>
+    <label>Ort fest setzen <input name="location_override" value="{{ f.location_override }}" placeholder="z. B. Adresse der Arbeit"></label>
+  </div>
+  <label><input type="checkbox" name="keep_source_alarms" {% if f.keep_source_alarms %}checked{% endif %}>
+    Erinnerungen aus der Quelle behalten</label>
+  <fieldset>
+    <legend>Filter-Verknüpfung</legend>
+    <label style="display:inline-block;margin-right:1rem"><input type="radio" name="match_mode" value="all" {% if f.match_mode != "any" %}checked{% endif %}> alle Regeln müssen passen (UND)</label>
+    <label style="display:inline-block"><input type="radio" name="match_mode" value="any" {% if f.match_mode == "any" %}checked{% endif %}> eine Regel reicht (ODER)</label>
+  </fieldset>
+  <button type="submit">Speichern</button>
+</article>
+</form>
+
+<article>
+  <header><h3>Filter</h3>
+    <span class="muted small">Ohne Regeln wird alles übernommen.</span></header>
+  {% include "_rules.html" %}
+</article>
+
+<article>
+  <header><h3>Erinnerungen</h3>
+    <span class="muted small">Werden direkt im Event gespeichert und funktionieren in Apple Kalender auf allen Geräten.</span></header>
+  {% include "_alarms.html" %}
+</article>
+
+<article>
+  <header>
+    <div class="row-actions" style="justify-content:space-between;align-items:center">
+      <h3>Vorschau</h3>
+      <div class="row-actions">
+        <button class="btn-sm secondary outline" hx-get="/feeds/{{ f.id }}/preview?only=matched" hx-target="#preview">Nur übernommene</button>
+        <button class="btn-sm secondary" hx-get="/feeds/{{ f.id }}/preview" hx-target="#preview">
+          <span class="htmx-indicator" aria-busy="true"></span> Alle laden</button>
+      </div>
+    </div>
+    <span class="muted small">Lädt den Feed live und zeigt, was mit den <em>gespeicherten</em> Einstellungen passieren würde.</span>
+  </header>
+  <div id="preview"></div>
+</article>
+
+<details>
+  <summary class="error">Gefahrenzone</summary>
+  <article>
+    <form method="post" action="/feeds/{{ f.id }}/purge"
+          onsubmit="return confirm('Alle {{ n_events }} von dieser Quelle angelegten Events aus „{{ f.calendar_name }}“ löschen?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <p class="small">Löscht alle von dieser Quelle angelegten Events (auch vergangene) aus dem Zielkalender und pausiert die Quelle.
+        Andere Termine bleiben unberührt.</p>
+      <button class="danger outline">Events löschen</button>
+    </form>
+    <hr>
+    <form method="post" action="/feeds/{{ f.id }}/delete" onsubmit="return confirm('Quelle wirklich löschen?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <label><input type="checkbox" name="purge" checked> Angelegte Events ebenfalls aus dem Kalender löschen</label>
+      <button class="danger">Quelle löschen</button>
+    </form>
+  </article>
+</details>
+{% endblock %}

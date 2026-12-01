@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Statistik{% endblock %}
+{% block content %}
+<h2>Stunden-Statistik</h2>
+{% if not feed %}
+  <article class="empty"><p>Noch keine Quellen vorhanden.</p></article>
+{% else %}
+<form method="get" class="filters">
+  <label>Quelle <select name="feed_id" onchange="this.form.submit()">
+    {% for f in feeds %}<option value="{{ f.id }}" {% if f.id == feed.id %}selected{% endif %}>{{ f.name }}</option>{% endfor %}
+  </select></label>
+  <label>Jahr <select name="year" onchange="this.form.submit()">
+    {% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}
+  </select></label>
+  <label><input type="checkbox" name="breaks" {% if breaks %}checked{% endif %} onchange="this.form.submit()">
+    gesetzliche Pausen abziehen</label>
+  <a href="/stats?feed_id={{ feed.id }}&year={{ year }}{% if breaks %}&breaks=on{% endif %}&format=csv" class="small">CSV herunterladen</a>
+</form>
+
+{% set t = data.total %}
+<div class="grid" style="margin-top:1rem">
+  <article><span class="muted small">Geleistet {{ year }}</span><h3 style="margin:0">{{ t.done_h|hours }} Std.</h3>
+    <span class="small">{{ t.done_n }} Termine</span></article>
+  <article><span class="muted small">Geplant</span><h3 style="margin:0">{{ t.plan_h|hours }} Std.</h3>
+    <span class="small">{{ t.plan_n }} Termine</span></article>
+</div>
+
+<div class="overflow">
+<table>
+  <thead><tr><th>Monat</th><th class="num">Geleistet</th><th class="num hide-sm">Termine</th>
+    <th class="num">Geplant</th><th class="num hide-sm">Termine</th><th style="width:35%" class="hide-sm"></th></tr></thead>
+  <tbody>
+  {% for m in data.months %}
+  <tr {% if not (m.done_n or m.plan_n) %}class="muted"{% endif %}>
+    <td>{{ m.name }}</td>
+    <td class="num">{{ m.done_h|hours if m.done_n else "–" }}</td>
+    <td class="num hide-sm">{{ m.done_n or "" }}</td>
+    <td class="num">{{ m.plan_h|hours if m.plan_n else "–" }}</td>
+    <td class="num hide-sm">{{ m.plan_n or "" }}</td>
+    <td class="hide-sm">{% if m.done_n or m.plan_n %}
+      <div class="bar" style="width:{{ ((m.done_h + m.plan_h) / max_h * 100)|round(1) }}%"
+           title="{{ m.done_h|hours }} geleistet, {{ m.plan_h|hours }} geplant">
+        <span class="done" style="flex:{{ m.done_h }}"></span><span class="plan" style="flex:{{ m.plan_h }}"></span></div>
+      {% endif %}</td>
+  </tr>
+  {% endfor %}
+  <tr class="total"><td>Summe</td><td class="num">{{ t.done_h|hours }}</td><td class="num hide-sm">{{ t.done_n }}</td>
+    <td class="num">{{ t.plan_h|hours }}</td><td class="num hide-sm">{{ t.plan_n }}</td><td class="hide-sm"></td></tr>
+  </tbody>
+</table>
+</div>
+<p class="small muted"><span class="legend" style="background:var(--accent-ok)"></span> geleistet
+  <span class="legend" style="background:color-mix(in srgb, var(--accent-ok) 35%, transparent);margin-left:.8rem"></span> geplant
+  · Zuordnung nach Beginn · Pausen: über 6 Std. 30 Min., über 9 Std. 45 Min.
+  · Erfasst werden Termine ab Einführung der Statistik (frühere nur, soweit sie noch im Feed stehen).</p>
+
+{% if data.titles %}
+<article>
+  <header><h3>Nach Titel ({{ year }})</h3></header>
+  <table>
+    <thead><tr><th>Titel</th><th class="num">Anzahl</th><th class="num">Stunden</th></tr></thead>
+    <tbody>{% for title, n, h in data.titles %}
+      <tr><td>{{ title }}</td><td class="num">{{ n }}</td><td class="num">{{ h|hours }}</td></tr>{% endfor %}</tbody>
+  </table>
+</article>
+{% endif %}
+{% endif %}
+{% endblock %}

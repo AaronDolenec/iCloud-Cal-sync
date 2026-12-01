@@ -1,0 +1,14 @@
+{% set labels = {"create": "neu", "update": "geändert", "delete": "gelöscht", "info": "info", "conflict": "Überschneidung"} %}
+<div class="flash {{ 'error' if run.status == 'error' else '' }}">
+  <strong>{{ "Probelauf" if run.dry_run else "Sync" }}:</strong>
+  {% if run.status == "error" %}Fehler – {{ run.message }}
+  {% else %}{{ run.created }} neu · {{ run.updated }} geändert · {{ run.deleted }} gelöscht · {{ run.total }} im Feed{% if run.conflicts %} · <span class="act-conflict">⚠ {{ run.conflicts }} Überschneidung{{ "en" if run.conflicts > 1 }}</span>{% endif %}
+    {% if run.dry_run %}<br><span class="small">Es wurde nichts geschrieben.</span>{% endif %}
+    {% if run.message %}<br><span class="small">{{ run.message }}</span>{% endif %}
+  {% endif %}
+</div>
+{% if details %}
+<ul class="small">
+  {% for d in details[:200] %}<li><span class="act-{{ d.action }}">{{ labels.get(d.action, d.action) }}</span> {{ d.start }} {{ d.summary }}</li>{% endfor %}
+</ul>
+{% endif %}

@@ -1,0 +1,16 @@
+# Laufzeitdaten & Geheimnisse
+data/*
+!data/.gitkeep
+data-dev/
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editor/OS
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,5 @@
+{% if err %}<p class="flash error">Kalender konnten nicht geladen werden: {{ err[:160] }}</p>
+{% elif not cals %}<p class="muted small">Keine Kalender gefunden.</p>
+{% else %}{% for url, name in cals %}
+<label><input type="checkbox" name="calendar_urls" value="{{ url }}" {% if url in selected %}checked{% endif %}> {{ name }}</label>
+{% endfor %}{% endif %}

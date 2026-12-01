@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Freigaben{% endblock %}
+{% block content %}
+<h2>Freigaben</h2>
+<p class="muted small">Ganze Kalender (z. B. dein iCloud-Kalender) als ICS-Link – zum Abonnieren für Familie, Home Assistant
+  oder andere Kalender-Apps. Der Inhalt wird regelmäßig abgerufen und zwischengespeichert: Der Link funktioniert auch,
+  wenn iCloud kurz nicht erreichbar ist. Erinnerungen werden nicht mitgeliefert.</p>
+
+{% for s in shares %}
+{% set url = base_url ~ "/share/" ~ s.token ~ ".ics" %}
+<article id="share-{{ s.id }}">
+  <header>
+    <div class="row-actions" style="justify-content:space-between;align-items:center">
+      <div><strong>{{ s.name }}</strong>
+        {% if not s.enabled %}<span class="badge off">aus</span>
+        {% elif s.last_status == "ok" %}<span class="badge ok">OK</span>
+        {% elif s.last_status == "error" %}<span class="badge {{ 'warning' if s.cached_ics else 'error' }}">Fehler</span>
+        {% else %}<span class="badge">{{ s.last_status }}</span>{% endif %}
+        {% if s.hide_details %}<span class="badge">nur „Belegt“</span>{% endif %}
+        <div class="muted small">{{ s.calendar_list|map('last')|join(", ") }} ({{ s.account.name }})
+          · {{ s.event_count }} Termine · aktualisiert {{ s.last_success_at|ago }}</div>
+      </div>
+      <div class="row-actions">
+        <form method="post" action="/shares/{{ s.id }}/refresh" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn-sm secondary outline">Jetzt aktualisieren</button></form>
+        <a href="/shares/{{ s.id }}" role="button" class="btn-sm secondary">Bearbeiten</a>
+      </div>
+    </div>
+  </header>
+  {% if s.last_status == "error" and s.last_error %}
+    <p class="flash error small">Letzter Abruf fehlgeschlagen: {{ s.last_error[:200] }}
+      {% if s.cached_ics %}<br>Der Link liefert weiter den Stand von {{ s.last_success_at|dt }}.{% endif %}</p>{% endif %}
+  <div class="copy-row"><input readonly value="{{ url }}" onclick="this.select()">
+    <button type="button" class="secondary btn-sm" onclick="navigator.clipboard.writeText('{{ url }}');this.textContent='✓'">Kopieren</button></div>
+  <p class="small muted" style="margin-top:.5rem">iPhone: Einstellungen → Kalender → Accounts → Account hinzufügen → Andere →
+    Kalenderabo hinzufügen. Google/Android: calendar.google.com → Weitere Kalender → Per URL.</p>
+</article>
+{% endfor %}
+
+<article>
+  <header><h3>Neue Freigabe</h3></header>
+  {% if not accounts %}<p class="flash error">Lege zuerst unter <a href="/accounts">Konten</a> ein Kalender-Konto an.</p>
+  {% else %}
+  <form method="post" action="/shares">
+    {% set s = None %}{% include "_share_form.html" %}
+    <button type="submit">Freigabe anlegen</button>
+  </form>
+  {% endif %}
+</article>
+{% endblock %}

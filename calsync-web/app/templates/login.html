@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Anmelden{% endblock %}
+{% block content %}
+<article style="max-width:420px;margin:2rem auto">
+  <header><h2>Anmelden</h2></header>
+  {% if logged_out %}<p class="muted small">Du wurdest abgemeldet.</p>{% endif %}
+  {% if settings.OIDC_ENABLED %}
+    <a href="/login/oidc" role="button" style="width:100%">Mit {{ settings.OIDC_NAME }} anmelden</a>
+    {% if show_local %}<p class="muted small" style="text-align:center;margin:1rem 0">oder lokal</p>{% endif %}
+  {% endif %}
+  {% if show_local %}
+  <form method="post" action="/login">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label>Benutzername <input name="username" autocomplete="username" required></label>
+    <label>Passwort <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" {% if settings.OIDC_ENABLED %}class="secondary"{% endif %}>Anmelden</button>
+  </form>
+  {% elif settings.LOCAL_LOGIN %}
+    <p class="small" style="text-align:center;margin-top:1rem"><a href="/login?local=1" class="muted">Lokaler Notzugang</a></p>
+  {% elif not settings.OIDC_ENABLED %}
+    <p class="error">Weder lokaler Login noch OIDC ist konfiguriert.</p>
+  {% endif %}
+</article>
+{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen{% endblock %}
+{% block content %}
+<h2>Einstellungen</h2>
+
+<article id="benachrichtigungen">
+  <header><h3>Benachrichtigungen</h3>
+    <span class="muted small">Du bekommst eine E-Mail, wenn dein Kalender-Konto (z. B. iCloud-App-Passwort) oder eine
+      Quelle dauerhaft nicht funktioniert – mit Anleitung, wie du es behebst.</span></header>
+  {% if not mail_ready %}<p class="small muted">Hinweis: Der Admin hat noch keinen Mailserver eingerichtet.</p>{% endif %}
+  <form method="post" action="/settings/notifications">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label><input type="checkbox" role="switch" name="notify_enabled" {% if user.notify_enabled %}checked{% endif %}> E-Mails bei Problemen</label>
+    <label>E-Mail-Adresse
+      <input type="email" name="notify_email" value="{{ user.notify_email }}"
+             placeholder="{{ user.email or 'name@example.org' }}">
+      <small>{% if user.email %}Leer lassen, um die Adresse aus {{ settings.OIDC_NAME }} zu verwenden ({{ user.email }}).
+        {% else %}Keine Adresse aus dem Login bekannt – bitte eintragen.{% endif %}</small></label>
+    <div class="row-actions" style="justify-content:flex-start">
+      <button type="submit">Speichern</button>
+    </div>
+  </form>
+  {% if mail_ready and user.effective_email %}
+  <form method="post" action="/settings/notifications/test" style="margin-top:.5rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="secondary outline btn-sm">Test-E-Mail an {{ user.effective_email }}</button>
+  </form>{% endif %}
+</article>
+
+<article>
+  <header><h3>Sammel-ICS (z. B. für Home Assistant)</h3>
+    <span class="muted small">Ein geheimer Link, über den andere Programme alle übernommenen Termine abrufen können –
+      ohne Login. Enthält künftige Termine und die letzten 90 Tage.</span></header>
+  {% if user.ics_token %}
+    {% set all_url = base_url ~ "/ics/" ~ user.ics_token ~ ".ics" %}
+    <label>Alle Quellen
+      <div class="copy-row"><input readonly value="{{ all_url }}" onclick="this.select()">
+        <button type="button" class="secondary btn-sm" onclick="navigator.clipboard.writeText('{{ all_url }}');this.textContent='✓'">Kopieren</button></div>
+    </label>
+    {% for f in feeds %}
+      {% set u = base_url ~ "/ics/" ~ user.ics_token ~ "/" ~ f.key ~ ".ics" %}
+      <label>Nur „{{ f.name }}“
+        <div class="copy-row"><input readonly value="{{ u }}" onclick="this.select()">
+          <button type="button" class="secondary btn-sm" onclick="navigator.clipboard.writeText('{{ u }}');this.textContent='✓'">Kopieren</button></div>
+      </label>
+    {% endfor %}
+    <p class="small muted">Home Assistant: <em>Einstellungen → Geräte &amp; Dienste → Integration hinzufügen → „Remote Calendar“</em>
+      → Link einfügen. Wer den Link kennt, sieht die Termine – nicht weitergeben.</p>
+    <div class="row-actions" style="justify-content:flex-start">
+      <form method="post" action="/settings/ics-token" class="inline"
+            onsubmit="return confirm('Neuen Link erzeugen? Der bisherige funktioniert dann nicht mehr.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="secondary outline btn-sm">Neuen Link erzeugen</button>
+      </form>
+      <form method="post" action="/settings/ics-token/delete" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="danger outline btn-sm">Deaktivieren</button>
+      </form>
+    </div>
+  {% else %}
+    <form method="post" action="/settings/ics-token">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button>Link erzeugen</button>
+    </form>
+  {% endif %}
+</article>
+
+<article>
+  <header><h3>Konfiguration sichern</h3>
+    <span class="muted small">Konten (ohne Passwörter), Quellen, Filter und Erinnerungen als JSON-Datei.</span></header>
+  <a href="/settings/export" role="button" class="secondary">Exportieren</a>
+</article>
+
+<article>
+  <header><h3>Konfiguration importieren</h3>
+    <span class="muted small">Quellen werden über ihr Kürzel zugeordnet: vorhandene werden aktualisiert, neue starten
+      <strong>pausiert</strong>. Fehlende Konten werden ohne Passwort angelegt. Bereits angelegte Events werden beim
+      ersten Sync wiedererkannt – keine Duplikate.</span></header>
+  <form method="post" action="/settings/import" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="file" name="file" accept=".json,application/json" required>
+    <button type="submit" class="secondary">Importieren</button>
+  </form>
+</article>
+{% endblock %}

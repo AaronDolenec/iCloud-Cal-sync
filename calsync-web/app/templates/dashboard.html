@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Quellen{% endblock %}
+{% block content %}
+<div class="row-actions" style="justify-content:space-between;align-items:center;margin-bottom:1rem">
+  <h2 style="margin:0">Quellen</h2>
+  <a href="/feeds/new" role="button" class="btn-sm">+ Neue Quelle</a>
+</div>
+{% for a in alerts %}
+  <p class="flash error"><strong>{{ a.title }}</strong> – {{ a.text }} <a href="{{ a.link }}">Beheben →</a></p>
+{% endfor %}
+{% if not accounts %}
+  <article class="empty">
+    <p><strong>Willkommen!</strong> Lege zuerst ein Kalender-Konto an (z. B. iCloud mit app-spezifischem Passwort).</p>
+    <a href="/accounts" role="button">Konto anlegen</a>
+  </article>
+{% elif not feeds %}
+  <article class="empty"><p>Noch keine Quellen. Füge deinen ersten ICS-Link hinzu.</p>
+  <a href="/feeds/new" role="button">Quelle hinzufügen</a></article>
+{% else %}
+<div class="feed-list">
+  {% for f in feeds %}{% include "_feed_row.html" %}{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

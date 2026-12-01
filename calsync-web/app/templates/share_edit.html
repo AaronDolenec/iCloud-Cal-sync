@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ s.name }}{% endblock %}
+{% block content %}
+<p><a href="/shares">← Freigaben</a></p>
+<article>
+  <header><h2>{{ s.name }}</h2></header>
+  <form method="post" action="/shares/{{ s.id }}">
+    {% include "_share_form.html" %}
+    <button type="submit">Speichern</button>
+  </form>
+</article>
+<details>
+  <summary class="error">Gefahrenzone</summary>
+  <article>
+    <form method="post" action="/shares/{{ s.id }}/token" onsubmit="return confirm('Neuen Link erzeugen? Wer den alten abonniert hat, bekommt keine Updates mehr.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <p class="small">Neuer Link, z. B. wenn der alte in falsche Hände geraten ist.</p>
+      <button class="danger outline">Neuen Link erzeugen</button>
+    </form>
+    <hr>
+    <form method="post" action="/shares/{{ s.id }}/delete" onsubmit="return confirm('Freigabe löschen?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <p class="small">Der Link funktioniert danach nicht mehr. Der Kalender selbst bleibt unverändert.</p>
+      <button class="danger">Freigabe löschen</button>
+    </form>
+  </article>
+</details>
+{% endblock %}

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<h2>Admin</h2>
+
+<article id="auth">
+  <header><h3>Anmeldung über {{ settings.OIDC_NAME }}</h3>
+    <span class="muted small">Wer sich anmelden darf, regelst du in {{ settings.OIDC_NAME }} (Application → Policy/Gruppen-Bindung).
+      calsync prüft das nicht noch einmal. Jede Person bekommt beim ersten Login ein eigenes Konto.</span></header>
+  {% if settings.OIDC_ENABLED %}
+    <p class="small"><span class="badge ok">eingerichtet</span> Redirect-URI für {{ settings.OIDC_NAME }}: <code>{{ callback_url }}</code></p>
+  {% else %}
+    <p class="small"><span class="badge off">noch nicht eingerichtet</span> OIDC wird über die <code>.env</code> aktiviert
+      (<code>OIDC_DISCOVERY_URL</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code>).
+      Redirect-URI: <code>{{ callback_url }}</code>. Die Admin-Gruppe kannst du schon vorher festlegen.</p>
+  {% endif %}
+  <form method="post" action="/admin/auth">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label>Admin-Gruppe
+      <input name="oidc_admin_group" value="{{ app_cfg.oidc_admin_group }}" placeholder="z. B. calsync-admins">
+      <small>Mitglieder dieser Gruppe sind Admins (Mailserver, Nutzerübersicht). Alle anderen sind normale Nutzer.
+        Wird bei jedem Login neu bestimmt. Das lokale Admin-Konto bleibt immer Admin.</small></label>
+    <button type="submit">Speichern</button>
+  </form>
+</article>
+
+<article id="mail">
+  <header><h3>Mailserver für Benachrichtigungen</h3>
+    <span class="muted small">Nutzer bekommen eine E-Mail, wenn ihr Kalender-Konto (z. B. iCloud-App-Passwort) oder eine
+      Quelle dauerhaft nicht funktioniert – mit Anleitung zur Behebung. Adresse: aus Authentik (E-Mail-Claim) oder
+      selbst unter „Einstellungen“ eingetragen.</span></header>
+  <form method="post" action="/admin/mail">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label><input type="checkbox" role="switch" name="enabled" {% if cfg.enabled %}checked{% endif %}> Benachrichtigungen per E-Mail aktiv</label>
+    <div class="grid-form">
+      <label>SMTP-Server <input name="host" value="{{ cfg.host }}" placeholder="smtp.example.org"></label>
+      <label>Port <input type="number" name="port" min="1" max="65535" value="{{ cfg.port }}"></label>
+      <label>Verschlüsselung <select name="security">
+        {% for k, v in [("starttls", "STARTTLS (meist Port 587)"), ("ssl", "SSL/TLS (meist Port 465)"), ("none", "keine (nur intern!)")] %}
+        <option value="{{ k }}" {% if cfg.security == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
+      </select></label>
+    </div>
+    <div class="grid-form">
+      <label>Benutzer <input name="username" value="{{ cfg.username }}" autocomplete="off" placeholder="leer = ohne Anmeldung"></label>
+      <label>Passwort <input type="password" name="password" autocomplete="new-password"
+        placeholder="{{ 'gespeichert – leer = unverändert' if cfg.password_enc else '' }}"></label>
+    </div>
+    {% if cfg.password_enc %}<label><input type="checkbox" name="clear_password"> gespeichertes Passwort entfernen</label>{% endif %}
+    <div class="grid-form">
+      <label>Absender-Adresse <input type="email" name="from_addr" value="{{ cfg.from_addr }}" placeholder="calsync@example.org"></label>
+      <label>Absender-Name <input name="from_name" value="{{ cfg.from_name }}"></label>
+    </div>
+    <div class="grid-form">
+      <label>Mail nach … Fehlschlägen in Folge <input type="number" name="fail_threshold" min="1" max="50" value="{{ cfg.fail_threshold }}">
+        <small>Kurze Störungen lösen so keine Mail aus.</small></label>
+      <label>Erinnerung alle … Tage <input type="number" name="reminder_days" min="0" max="365" value="{{ cfg.reminder_days }}">
+        <small>solange das Problem besteht; 0 = keine Erinnerung</small></label>
+    </div>
+    <label><input type="checkbox" name="send_recovery" {% if cfg.send_recovery %}checked{% endif %}> Entwarnung schicken, wenn es wieder funktioniert</label>
+    <button type="submit">Speichern</button>
+  </form>
+  <hr>
+  <form method="post" action="/admin/mail/test" class="copy-row">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="email" name="to" placeholder="{{ user.effective_email or 'Empfänger' }}">
+    <button class="secondary">Test-E-Mail senden</button>
+  </form>
+</article>
+
+<article>
+  <header><h3>Nutzer ({{ users|length }})</h3>
+    <span class="muted small">Neue Nutzer entstehen beim ersten Login über {{ settings.OIDC_NAME if settings.OIDC_ENABLED else "OIDC" }}.</span></header>
+  <div class="overflow">
+  <table>
+    <thead><tr><th>Name</th><th>E-Mail</th><th class="num">Quellen</th><th class="num">Freigaben</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for u in users %}{% set st = stats[u.id] %}
+    <tr>
+      <td>{{ u.display_name or u.username }}{% if u.is_admin %} <span class="badge">Admin</span>{% endif %}
+        <br><span class="muted small">{{ u.username }}{% if u.oidc_sub %} · {{ settings.OIDC_NAME }}{% endif %}</span></td>
+      <td class="small">{{ u.effective_email or "–" }}{% if not u.notify_enabled %}<br><span class="muted">Mails aus</span>{% endif %}</td>
+      <td class="num">{{ st.feeds }}</td><td class="num">{{ st.shares }}</td>
+      <td>{% if st.alerts %}<span class="badge warning">{{ st.alerts }} Problem{{ "e" if st.alerts > 1 }}</span>
+          {% else %}<span class="badge ok">OK</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</article>
+{% endblock %}

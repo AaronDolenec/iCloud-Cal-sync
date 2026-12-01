@@ -1,0 +1,24 @@
+{# Formular für neue/bestehende Freigabe. Erwartet: accounts, s (optional) #}
+{% set sel = s.calendar_list|map('first')|list if s else [] %}
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<div class="grid-form">
+  <label>Name <input name="name" value="{{ s.name if s else '' }}" placeholder="z. B. Familie" required></label>
+  <label>Konto
+    <select name="account_id" required
+            hx-get="/calendars?mode=checkbox{% for u in sel %}&sel={{ u|urlencode }}{% endfor %}"
+            hx-target="next .cal-boxes" hx-trigger="change, load" hx-include="this">
+      {% for a in accounts %}<option value="{{ a.id }}" {% if (s and a.id == s.account_id) or (not s and loop.first) %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
+    </select></label>
+</div>
+<fieldset>
+  <legend>Kalender <span class="htmx-indicator" aria-busy="true"></span></legend>
+  <div class="cal-boxes"><p class="muted small">Lade Kalender …</p></div>
+</fieldset>
+<div class="grid-form">
+  <label>Vergangene Tage <input type="number" name="past_days" min="0" max="3650" value="{{ s.past_days if s else 30 }}"></label>
+  <label>Tage in die Zukunft <input type="number" name="future_days" min="1" max="3650" value="{{ s.future_days if s else 365 }}"></label>
+  <label>Aktualisieren alle (Min.) <input type="number" name="interval_minutes" min="5" value="{{ s.interval_minutes if s else 30 }}"></label>
+</div>
+<label><input type="checkbox" name="hide_details" {% if s and s.hide_details %}checked{% endif %}>
+  Nur „Belegt“ zeigen (Titel, Ort und Notizen ausblenden)</label>
+<label><input type="checkbox" role="switch" name="enabled" {% if not s or s.enabled %}checked{% endif %}> Link aktiv</label>

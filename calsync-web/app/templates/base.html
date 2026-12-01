@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}calsync{% endblock %} · calsync</title>
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon.svg">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'>
+  <header class="container">
+    <nav>
+      <ul><li><a href="/" class="brand"><img src="/static/icon.svg" alt="" width="26"> <span class="brand-text">calsync</span></a></li></ul>
+      {% if user %}
+      <ul>
+        <li><a href="/">Quellen</a></li>
+        <li><a href="/accounts">Konten</a></li>
+        <li><a href="/shares">Freigaben</a></li>
+        <li><a href="/stats">Statistik</a></li>
+        <li><a href="/runs">Protokoll</a></li>
+        <li><a href="/settings">Einstellungen</a></li>
+        {% if user.is_admin %}<li><a href="/admin">Admin</a></li>{% endif %}
+        <li>
+          <form method="post" action="/logout" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <button class="link" title="Angemeldet als {{ user.display_name or user.username }}">Abmelden <span class="muted small hide-sm">({{ user.display_name or user.username }})</span></button>
+          </form>
+        </li>
+      </ul>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="container">
+    {% for kind, msg in flashes %}
+      <p class="flash {{ kind }}" role="status">{{ msg }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="container muted small">calsync · Abos als echte Kalender-Events</footer>
+</body>
+</html>

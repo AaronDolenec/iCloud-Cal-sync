@@ -1,0 +1,21 @@
+<div id="rules">
+  {% if err %}<p class="flash error">{{ err }}</p>{% endif %}
+  {% if f.rules %}
+  <ul class="chips">
+    {% for r in f.rules %}
+    <li><span>{% if not loop.first %}<strong>{{ "UND" if f.match_mode != "any" else "ODER" }}</strong> {% endif %}
+      {{ FIELDS[r.field] }} {% if r.negate %}<strong>nicht</strong> {% endif %}{{ OPS[r.op] }} <code>{{ r.value }}</code></span>
+      <button class="btn-sm secondary outline" hx-post="/feeds/{{ f.id }}/rules/{{ r.id }}/delete" hx-target="#rules" hx-swap="outerHTML">✕</button></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form hx-post="/feeds/{{ f.id }}/rules" hx-target="#rules" hx-swap="outerHTML">
+    <div class="grid-form">
+      <label>Feld <select name="field">{% for k, v in FIELDS.items() %}<option value="{{ k }}" {% if k == "LOCATION" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label>Bedingung <select name="op">{% for k, v in OPS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label>Wert <input name="value" placeholder="z. B. Max M." required></label>
+      <label><input type="checkbox" name="negate"> nicht (umkehren)</label>
+    </div>
+    <button type="submit" class="secondary btn-sm">+ Regel hinzufügen</button>
+  </form>
+</div>

@@ -1,0 +1,30 @@
+<div id="alarms">
+  {% if err %}<p class="flash error">{{ err }}</p>{% endif %}
+  {% if f.alarms %}
+  <ul class="chips">
+    {% for a in f.alarms %}
+    <li><span>🔔 {{ describe_alarm(a) }}</span>
+      <button class="btn-sm secondary outline" hx-post="/feeds/{{ f.id }}/alarms/{{ a.id }}/delete" hx-target="#alarms" hx-swap="outerHTML">✕</button></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted small">Keine Erinnerungen.</p>{% endif %}
+  <form hx-post="/feeds/{{ f.id }}/alarms" hx-target="#alarms" hx-swap="outerHTML">
+    <fieldset>
+      <label style="display:inline-block;margin-right:1rem"><input type="radio" name="kind" value="at" checked
+        onchange="this.form.querySelector('.k-at').hidden=false;this.form.querySelector('.k-before').hidden=true"> Zu fester Uhrzeit</label>
+      <label style="display:inline-block"><input type="radio" name="kind" value="before"
+        onchange="this.form.querySelector('.k-at').hidden=true;this.form.querySelector('.k-before').hidden=false"> Zeitspanne vor Beginn</label>
+    </fieldset>
+    <div class="grid-form k-at">
+      <label>Tag <select name="days_before"><option value="1">am Vortag</option><option value="0">am selben Tag</option>
+        <option value="2">2 Tage vorher</option><option value="7">1 Woche vorher</option></select></label>
+      <label>Uhrzeit <input type="time" name="time" value="18:00"></label>
+    </div>
+    <div class="grid-form k-before" hidden>
+      <label>Dauer <input type="number" name="amount" min="0" value="60"></label>
+      <label>Einheit <select name="unit"><option value="min">Minuten</option><option value="h">Stunden</option><option value="d">Tage</option></select></label>
+    </div>
+    <label>Nur wenn Titel passt (optional, Regex) <input name="only_if" placeholder="z. B. Frühdienst"></label>
+    <button type="submit" class="secondary btn-sm">+ Erinnerung hinzufügen</button>
+  </form>
+</div>

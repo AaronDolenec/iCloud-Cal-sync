@@ -1,0 +1,20 @@
+services:
+  calsync:
+    build: .
+    image: calsync-web:latest
+    container_name: calsync
+    restart: unless-stopped        # startet nach Absturz/Watchdog-Exit automatisch neu
+    init: true
+    stop_grace_period: 20s
+    env_file: .env
+    environment:
+      TZ: Europe/Berlin
+    volumes:
+      - ./data:/data
+    ports:
+      - "8000:8000"   # oder entfernen und nur über Pangolin/Newt erreichbar machen
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

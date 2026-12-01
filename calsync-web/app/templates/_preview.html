@@ -1,0 +1,20 @@
+{% if err %}<p class="flash error">Feed konnte nicht geladen werden: {{ err }}</p>
+{% else %}
+<p class="small"><strong>{{ n_match }}</strong> von {{ n_total }} Events (im Zeitfenster) werden übernommen{% if only == "matched" %} – nur übernommene angezeigt{% endif %}.</p>
+<div class="overflow">
+<table class="striped">
+  <thead><tr><th>Termin</th><th>Original</th><th>Wird zu</th><th class="hide-sm">Ort</th><th>Erinnerung</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr class="{{ 'match' if r.matched else 'nomatch' }}">
+    <td style="white-space:nowrap">{{ r.start|dt }}{% if r.recurring %} 🔁{% endif %}</td>
+    <td>{{ r.summary }}</td>
+    <td>{{ r.new_summary if r.matched else "–" }}</td>
+    <td class="hide-sm small">{{ r.location }}</td>
+    <td class="small" style="white-space:nowrap">{% for a in r.alarms %}{{ a|dt }}<br>{% endfor %}</td>
+  </tr>
+  {% else %}<tr><td colspan="5" class="muted">Keine Events im Zeitfenster.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
