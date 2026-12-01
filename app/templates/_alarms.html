@@ -8,6 +8,12 @@
     {% endfor %}
   </ul>
   {% else %}<p class="muted small">Keine Erinnerungen.</p>{% endif %}
+  <label class="switch-row"><input type="checkbox" role="switch" name="alarms_first_of_day"
+           hx-post="/feeds/{{ f.id }}/alarms/first-of-day" hx-target="#alarms" hx-swap="outerHTML"
+           {% if f.alarms_first_of_day %}checked{% endif %}>
+    Nur für den ersten Termin des Tages erinnern
+    <small class="muted">z. B. mehrere Vorlesungen an einem Tag: Du wirst nur an die erste erinnert.
+      Ganztägige Termine und Terminserien bekommen ihre Erinnerung wie gewohnt.</small></label>
   <form hx-post="/feeds/{{ f.id }}/alarms" hx-target="#alarms" hx-swap="outerHTML">
     <fieldset>
       <label style="display:inline-block;margin-right:1rem"><input type="radio" name="kind" value="at" checked

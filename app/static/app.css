@@ -84,3 +84,10 @@ tr.total td { font-weight: 700; border-top: 2px solid var(--pico-muted-border-co
 .filters label { margin: 0; }
 .filters select { margin: 0; width: auto; }
 .legend { display: inline-block; width: .8rem; height: .8rem; border-radius: 2px; vertical-align: middle; }
+.switch-row small { display: block; margin: .2rem 0 1rem; }
+/* Filterregeln: UND/ODER-Schalter, ODER-Gruppen sichtbar getrennt */
+.connector { width: auto; margin: 0 .4rem 0 0; padding: .05rem .5rem; font-size: .75rem; font-weight: 700;
+  border-radius: 1rem; border: 1px solid var(--pico-muted-border-color); background: transparent;
+  color: var(--pico-muted-color); cursor: pointer; }
+.connector.or { border-color: var(--accent-warn); color: var(--accent-warn); }
+.chips.rules li.or-start { margin-top: .6rem; }

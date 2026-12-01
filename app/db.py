@@ -110,13 +110,14 @@ class Feed(Base):
     calendar_url: Mapped[str] = mapped_column(String(1000), default="")
     calendar_name: Mapped[str] = mapped_column(String(200), default="")
 
-    match_mode: Mapped[str] = mapped_column(String(3), default="all")  # all | any
+    match_mode: Mapped[str] = mapped_column(String(3), default="all")  # veraltet: any → beim Start in Regeln überführt
     remove_properties: Mapped[str] = mapped_column(String(200), default="")  # komma-getrennt
     title_regex: Mapped[str] = mapped_column(String(300), default="")
     title_replace: Mapped[str] = mapped_column(String(300), default="")
     summary_prefix: Mapped[str] = mapped_column(String(100), default="")
     location_override: Mapped[str] = mapped_column(String(300), default="")
     keep_source_alarms: Mapped[bool] = mapped_column(Boolean, default=False)
+    alarms_first_of_day: Mapped[bool] = mapped_column(Boolean, default=False)   # nur 1. Termin am Tag erinnern
     check_conflicts: Mapped[bool] = mapped_column(Boolean, default=False)
     conflicts: Mapped[str] = mapped_column(Text, default="[]")  # JSON, Stand letzter Sync
 
@@ -141,10 +142,11 @@ class Rule(Base):
     __tablename__ = "rules"
     id: Mapped[int] = mapped_column(primary_key=True)
     feed_id: Mapped[int] = mapped_column(ForeignKey("feeds.id", ondelete="CASCADE"))
-    field: Mapped[str] = mapped_column(String(30))     # SUMMARY | LOCATION | DESCRIPTION
+    field: Mapped[str] = mapped_column(String(30))     # SUMMARY | LOCATION | DESCRIPTION | X-MICROSOFT-CDO-BUSYSTATUS
     op: Mapped[str] = mapped_column(String(20))        # equals | contains | startswith | regex
     value: Mapped[str] = mapped_column(String(300))
     negate: Mapped[bool] = mapped_column(Boolean, default=False)
+    connector: Mapped[str] = mapped_column(String(3), default="and")   # Verknüpfung zur vorherigen Regel
 
 
 class AlarmSpec(Base):
@@ -329,3 +331,8 @@ def init_db(eng=None):
     eng = eng or engine
     Base.metadata.create_all(eng)
     migrate(eng)
+    with eng.begin() as conn:
+        # früherer Schalter „eine Regel reicht (ODER)“ → Verknüpfung je Regel
+        conn.execute(text("UPDATE rules SET connector = 'or' WHERE feed_id IN "
+                          "(SELECT id FROM feeds WHERE match_mode = 'any')"))
+        conn.execute(text("UPDATE feeds SET match_mode = 'all' WHERE match_mode = 'any'"))

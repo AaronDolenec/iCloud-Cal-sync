@@ -683,7 +683,6 @@ async def feed_update(request: Request, feed_id: int, user=Depends(current_user)
         f.enabled = form.get("enabled") == "on"
         f.interval_minutes = max(5, int(form.get("interval_minutes") or 30))
         f.past_days = max(0, int(form.get("past_days") or 1))
-        f.match_mode = "any" if form.get("match_mode") == "any" else "all"
         f.remove_properties = ",".join(p for p in form.getlist("remove_properties") if p in engine.REMOVABLE)
         f.title_regex = form.get("title_regex", "")
         f.title_replace = form.get("title_replace", "")
@@ -705,7 +704,7 @@ async def feed_update(request: Request, feed_id: int, user=Depends(current_user)
 
 @app.post("/feeds/{feed_id}/rules", response_class=HTMLResponse)
 def rule_add(request: Request, feed_id: int, field: str = Form(...), op: str = Form(...), value: str = Form(""),
-             negate: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
+             negate: str = Form(""), connector: str = Form("and"), user=Depends(current_user), db=Depends(get_db)):
     f = own_feed(db, user, feed_id)
     err = None
     try:
@@ -713,12 +712,25 @@ def rule_add(request: Request, feed_id: int, field: str = Form(...), op: str = F
             raise ValueError("Ungültige Regel.")
         if op == "regex":
             check_regex(value, "Regel")
-        db.add(Rule(feed_id=f.id, field=field, op=op, value=value.strip(), negate=negate == "on"))
+        db.add(Rule(feed_id=f.id, field=field, op=op, value=value.strip(), negate=negate == "on",
+                    connector="or" if connector == "or" else "and"))
         db.commit()
         db.refresh(f)
     except ValueError as e:
         err = str(e)
     return render(request, "_rules.html", user, f=f, err=err)
+
+
+@app.post("/feeds/{feed_id}/rules/{rule_id}/connector", response_class=HTMLResponse)
+def rule_connector(request: Request, feed_id: int, rule_id: int, user=Depends(current_user), db=Depends(get_db)):
+    """UND ↔ ODER zur vorherigen Regel umschalten."""
+    f = own_feed(db, user, feed_id)
+    r = db.get(Rule, rule_id)
+    if r and r.feed_id == f.id:
+        r.connector = "and" if r.connector == "or" else "or"
+        db.commit()
+        db.refresh(f)
+    return render(request, "_rules.html", user, f=f, err=None)
 
 
 @app.post("/feeds/{feed_id}/rules/{rule_id}/delete", response_class=HTMLResponse)
@@ -757,6 +769,16 @@ def alarm_add(request: Request, feed_id: int, kind: str = Form(...), amount: int
     except ValueError as e:
         err = str(e)
     return render(request, "_alarms.html", user, f=f, err=err)
+
+
+@app.post("/feeds/{feed_id}/alarms/first-of-day", response_class=HTMLResponse)
+def alarm_first_of_day(request: Request, feed_id: int, alarms_first_of_day: str = Form(""),
+                       user=Depends(current_user), db=Depends(get_db)):
+    f = own_feed(db, user, feed_id)
+    f.alarms_first_of_day = alarms_first_of_day == "on"
+    db.commit()
+    db.refresh(f)
+    return render(request, "_alarms.html", user, f=f, err=None)
 
 
 @app.post("/feeds/{feed_id}/alarms/{alarm_id}/delete", response_class=HTMLResponse)
@@ -968,7 +990,7 @@ def stats(request: Request, feed_id: Optional[int] = None, year: Optional[int] =
 # ---------------------------------------------------------------- Konfig-Export / -Import
 FEED_FIELDS = ["name", "url", "enabled", "interval_minutes", "past_days", "calendar_url", "calendar_name",
                "match_mode", "remove_properties", "title_regex", "title_replace", "summary_prefix",
-               "location_override", "keep_source_alarms", "check_conflicts"]
+               "location_override", "keep_source_alarms", "alarms_first_of_day", "check_conflicts"]
 
 
 def export_config(db, user):
@@ -980,7 +1002,8 @@ def export_config(db, user):
         "accounts": [{"name": a.name, "url": a.url, "username": a.username} for a in accounts],
         "feeds": [dict({k: getattr(f, k) for k in FEED_FIELDS}, key=f.key,
                        account=f.account.name if f.account else None,
-                       rules=[{"field": r.field, "op": r.op, "value": r.value, "negate": r.negate} for r in f.rules],
+                       rules=[{"field": r.field, "op": r.op, "value": r.value, "negate": r.negate,
+                               "connector": r.connector or "and"} for r in f.rules],
                        alarms=[{"kind": a.kind, "minutes": a.minutes, "days_before": a.days_before,
                                 "time": a.time, "only_if": a.only_if} for a in f.alarms])
                   for f in feeds],
@@ -1028,7 +1051,8 @@ def import_config(db, user, data):
             if k not in fd or (locked and k in ("calendar_url", "calendar_name")):
                 continue
             setattr(f, k, fd[k])
-        f.match_mode = "any" if f.match_mode == "any" else "all"
+        legacy_or = f.match_mode == "any"        # ältere Exporte: „eine Regel reicht“
+        f.match_mode = "all"
         f.remove_properties = ",".join(p for p in str(f.remove_properties or "").split(",") if p in engine.REMOVABLE)
         f.interval_minutes = max(5, int(f.interval_minutes or 30))
         f.past_days = max(0, int(f.past_days or 0))
@@ -1037,7 +1061,8 @@ def import_config(db, user, data):
             f.account_id = acc.id if acc else None
         if is_new:
             f.enabled = False
-        f.rules = [Rule(field=r["field"], op=r["op"], value=str(r.get("value", "")), negate=bool(r.get("negate")))
+        f.rules = [Rule(field=r["field"], op=r["op"], value=str(r.get("value", "")), negate=bool(r.get("negate")),
+                        connector="or" if r.get("connector", "or" if legacy_or else "and") == "or" else "and")
                    for r in fd.get("rules", [])]
         f.alarms = [AlarmSpec(kind=a["kind"], minutes=int(a.get("minutes") or 0),
                               days_before=max(0, int(a.get("days_before") or 0)),

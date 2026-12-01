@@ -245,6 +245,40 @@ def test_statistik_ueberlebt_purge(web):
 
 
 # ---------------------------------------------------------------- Export / Import
+def test_regel_mit_oder_verknuepfen(web):
+    r = web.hx_post("/feeds/1/rules", {"field": "X-MICROSOFT-CDO-BUSYSTATUS", "op": "equals", "value": "OOF",
+                                       "connector": "or"})
+    assert "Outlook-Status" in r.text and ">ODER</button>" in r.text
+    rid = re.findall(r'/feeds/1/rules/(\d+)/connector', r.text)[-1]
+    r = web.hx_post(f"/feeds/1/rules/{rid}/connector")
+    assert ">ODER</button>" not in r.text and ">UND</button>" in r.text
+    exported = web.get("/settings/export").json()["feeds"][0]["rules"]
+    assert exported[-1]["connector"] == "and" and exported[-1]["field"] == "X-MICROSOFT-CDO-BUSYSTATUS"
+    web.hx_post(f"/feeds/1/rules/{rid}/delete")
+
+
+def test_import_alter_export_mit_oder_modus(web):
+    data = {"calsync_export": 1, "accounts": [], "feeds": [{
+        "key": "alt-oder", "name": "Alt", "url": "http://x/alt.ics", "match_mode": "any",
+        "rules": [{"field": "SUMMARY", "op": "contains", "value": "Urlaub"},
+                  {"field": "SUMMARY", "op": "contains", "value": "Gleittag"}]}]}
+    _import(web, data)
+    from app.db import Feed, SessionLocal
+    with SessionLocal() as db:
+        f = db.query(Feed).filter_by(key="alt-oder").one()
+        assert [r.connector for r in f.rules] == ["or", "or"] and f.match_mode == "all"
+        db.delete(f)
+        db.commit()
+
+
+def test_schalter_erster_termin_des_tages(web):
+    r = web.hx_post("/feeds/1/alarms/first-of-day", {"alarms_first_of_day": "on"})
+    assert 'name="alarms_first_of_day"' in r.text and "checked" in r.text.split('name="alarms_first_of_day"')[1][:200]
+    assert web.get("/settings/export").json()["feeds"][0]["alarms_first_of_day"] is True
+    r = web.hx_post("/feeds/1/alarms/first-of-day")         # ausgeschaltet: Checkbox schickt nichts
+    assert "checked" not in r.text.split('name="alarms_first_of_day"')[1][:200]
+
+
 def test_export(web):
     r = web.get("/settings/export")
     data = r.json()
@@ -253,7 +287,7 @@ def test_export(web):
     assert "password" not in json.dumps(data).lower()
     f = data["feeds"][0]
     assert f["key"] == "dienstplan" and f["account"] == "Radicale"
-    assert f["rules"] == [{"field": "LOCATION", "op": "equals", "value": "Max M.", "negate": False}]
+    assert f["rules"] == [{"field": "LOCATION", "op": "equals", "value": "Max M.", "negate": False, "connector": "and"}]
     assert f["alarms"][0]["kind"] == "at" and f["alarms"][0]["time"] == "18:00"
     S["export"] = data
 

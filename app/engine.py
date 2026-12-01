@@ -14,7 +14,9 @@ import requests
 from icalendar import Alarm, Calendar, Event
 
 FAR_FUTURE = "9999-12-31T00:00:00+00:00"
-FIELDS = {"SUMMARY": "Titel", "LOCATION": "Ort", "DESCRIPTION": "Beschreibung"}
+FIELDS = {"SUMMARY": "Titel", "LOCATION": "Ort", "DESCRIPTION": "Beschreibung",
+          # Outlook „Anzeigen als“: FREE, TENTATIVE, BUSY, OOF (abwesend), WORKINGELSEWHERE
+          "X-MICROSOFT-CDO-BUSYSTATUS": "Outlook-Status"}
 OPS = {"equals": "ist gleich", "contains": "enthält", "startswith": "beginnt mit", "regex": "passt zu Regex"}
 REMOVABLE = {"LOCATION": "Ort", "DESCRIPTION": "Beschreibung", "URL": "URL", "ORGANIZER": "Organisator",
              "ATTENDEE": "Teilnehmer"}
@@ -69,11 +71,25 @@ def rule_matches(ev, rule):
     return not ok if rule.negate else ok
 
 
+def rule_groups(rules, mode="all"):
+    """Regeln in ODER-Gruppen teilen: UND bindet stärker als ODER („A UND B ODER C“ = „(A und B) oder C“).
+
+    Jede Regel trägt die Verknüpfung zur vorherigen (connector = and | or). mode="any" ist der frühere
+    Schalter „eine Regel reicht“ und verknüpft alle Regeln mit ODER.
+    """
+    groups = []
+    for i, r in enumerate(rules):
+        connector = "or" if mode == "any" else (getattr(r, "connector", None) or "and")
+        if i == 0 or connector == "or":
+            groups.append([])
+        groups[-1].append(r)
+    return groups
+
+
 def feed_matches(ev, rules, mode="all"):
     if not rules:
         return True
-    results = (rule_matches(ev, r) for r in rules)
-    return all(results) if mode == "all" else any(results)
+    return any(all(rule_matches(ev, r) for r in g) for g in rule_groups(rules, mode))
 
 
 # ---------------------------------------------------------------- Erinnerungen
@@ -184,13 +200,31 @@ def fetch(url):
     return parse(download(url))
 
 
+def skipped_by_first_of_day(matched, tz):
+    """id() der Termine, die keine Erinnerung bekommen, weil am selben Tag ein früherer Termin liegt.
+
+    Gezählt werden Termine mit Uhrzeit (Tag = Ortszeit des Beginns). Ganztägige Termine und wiederkehrende
+    Serien bleiben unberührt (eine Serie hat eine gemeinsame Erinnerung für alle Wiederholungen).
+    """
+    first = {}
+    for ev, row in matched:
+        if row.recurring or not isinstance(ev["DTSTART"].dt, datetime):
+            continue
+        day = row.start.astimezone(tz).date()
+        if day not in first or row.start < first[day][0]:
+            first[day] = (row.start, id(ev))
+    keep = {i for _, i in first.values()}
+    return {id(ev) for ev, row in matched
+            if not row.recurring and isinstance(ev["DTSTART"].dt, datetime) and id(ev) not in keep}
+
+
 def build(feed, source, tz, now, preview_limit=300):
     """Gibt (items: {uid: Item}, preview: [PreviewRow]) zurück."""
     cutoff = now - timedelta(days=int(feed.past_days))
     removed = feed.removed
     timezones = {str(c["TZID"]): c for c in source.walk("VTIMEZONE")}
 
-    groups, rows = {}, []
+    groups, rows, matched_evs = {}, [], []
     for ev in source.walk("VEVENT"):
         if "DTSTART" not in ev:
             continue
@@ -203,11 +237,16 @@ def build(feed, source, tz, now, preview_limit=300):
         row = PreviewRow(summary, new_summary(feed, summary) if matched else "", start, end,
                          matched, rec, text(ev, "LOCATION"))
         if matched:
-            row.alarms = [start + alarm_trigger(a, start, tz) for a in feed.alarms
-                          if alarm_applies(a, row.new_summary)]
+            matched_evs.append((ev, row))
             orig_uid = str(ev.get("UID", "")) or hashlib.sha1(ev.to_ical()).hexdigest()
             groups.setdefault(orig_uid, []).append(ev)
         rows.append(row)
+
+    no_alarm = skipped_by_first_of_day(matched_evs, tz) if getattr(feed, "alarms_first_of_day", False) else set()
+    for ev, row in matched_evs:
+        if id(ev) not in no_alarm:
+            row.alarms = [row.start + alarm_trigger(a, row.start, tz) for a in feed.alarms
+                          if alarm_applies(a, row.new_summary)]
 
     items = {}
     for orig_uid, events in groups.items():
@@ -235,7 +274,7 @@ def build(feed, source, tz, now, preview_limit=300):
             if not feed.keep_source_alarms:
                 e.subcomponents = [c for c in e.subcomponents if c.name != "VALARM"]
             start = ev_start(e, tz)
-            for spec in feed.alarms:
+            for spec in ([] if id(ev) in no_alarm else feed.alarms):
                 if alarm_applies(spec, summary):
                     a = Alarm()
                     a.add("action", "DISPLAY")

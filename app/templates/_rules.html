@@ -1,21 +1,31 @@
 <div id="rules">
   {% if err %}<p class="flash error">{{ err }}</p>{% endif %}
   {% if f.rules %}
-  <ul class="chips">
+  <ul class="chips rules">
     {% for r in f.rules %}
-    <li><span>{% if not loop.first %}<strong>{{ "UND" if f.match_mode != "any" else "ODER" }}</strong> {% endif %}
-      {{ FIELDS[r.field] }} {% if r.negate %}<strong>nicht</strong> {% endif %}{{ OPS[r.op] }} <code>{{ r.value }}</code></span>
+    {% set is_or = not loop.first and r.connector == "or" %}
+    <li class="{{ 'or-start' if is_or }}">
+      <span>{% if not loop.first %}<button type="button" class="connector {{ 'or' if is_or else 'and' }}"
+              title="Zwischen UND und ODER umschalten"
+              hx-post="/feeds/{{ f.id }}/rules/{{ r.id }}/connector" hx-target="#rules" hx-swap="outerHTML">{{ "ODER" if is_or else "UND" }}</button>{% endif %}
+        {{ FIELDS.get(r.field, r.field) }} {% if r.negate %}<strong>nicht</strong> {% endif %}{{ OPS[r.op] }} <code>{{ r.value }}</code></span>
       <button class="btn-sm secondary outline" hx-post="/feeds/{{ f.id }}/rules/{{ r.id }}/delete" hx-target="#rules" hx-swap="outerHTML">✕</button></li>
     {% endfor %}
   </ul>
+  {% if f.rules|length > 1 %}<p class="small muted">Auf UND/ODER klicken zum Umschalten. UND bindet stärker:
+    <em>A UND B ODER C</em> heißt <em>(A und B) oder C</em>.</p>{% endif %}
   {% endif %}
   <form hx-post="/feeds/{{ f.id }}/rules" hx-target="#rules" hx-swap="outerHTML">
     <div class="grid-form">
+      {% if f.rules %}<label>Verknüpfung <select name="connector"><option value="and">UND (zusätzlich)</option>
+        <option value="or">ODER (alternativ)</option></select></label>{% endif %}
       <label>Feld <select name="field">{% for k, v in FIELDS.items() %}<option value="{{ k }}" {% if k == "LOCATION" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
       <label>Bedingung <select name="op">{% for k, v in OPS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
       <label>Wert <input name="value" placeholder="z. B. Max M." required></label>
       <label><input type="checkbox" name="negate"> nicht (umkehren)</label>
     </div>
+    <p class="small muted">Outlook-Status: <code>OOF</code> = abwesend, <code>BUSY</code> = beschäftigt,
+      <code>WORKINGELSEWHERE</code> = woanders tätig, <code>TENTATIVE</code> = mit Vorbehalt, <code>FREE</code> = frei.</p>
     <button type="submit" class="secondary btn-sm">+ Regel hinzufügen</button>
   </form>
 </div>
