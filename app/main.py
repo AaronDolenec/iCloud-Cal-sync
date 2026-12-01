@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Respon
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -610,14 +611,37 @@ def _resolve_calendar(db, user, account_id, calendar_url):
 def feed_create(request: Request, name: str = Form(...), url: str = Form(...), key: str = Form(""),
                 account_id: Optional[int] = Form(None), calendar_url: str = Form(""),
                 user=Depends(current_user), db=Depends(get_db)):
-    key = _slug(key or name)
-    base, i = key, 2
-    while db.scalar(select(Feed).where(Feed.owner_id == user.id, Feed.key == key)):
-        key, i = f"{base}-{i}", i + 1
-    f = Feed(owner_id=user.id, name=name.strip(), url=url.strip(), key=key, account_id=account_id or None,
-             calendar_url=calendar_url, calendar_name=_resolve_calendar(db, user, account_id, calendar_url))
-    db.add(f)
-    db.commit()
+    # Kalendername zuerst holen (dauert bei iCloud einige Sekunden), danach Kürzel prüfen und sofort speichern
+    calendar_name = _resolve_calendar(db, user, account_id, calendar_url)
+    name, url = name.strip(), url.strip()
+
+    def twin():
+        """Gleiche, noch nie synchronisierte Quelle = Formular doppelt abgeschickt (Doppelklick)."""
+        return db.scalar(select(Feed).where(Feed.owner_id == user.id, Feed.url == url, Feed.name == name,
+                                            Feed.calendar_url == calendar_url, Feed.last_sync_at.is_(None))
+                         .order_by(Feed.id.desc()))
+
+    if twin():
+        return redirect(f"/feeds/{twin().id}")
+    base = _slug(key or name)
+    for _ in range(3):
+        key, i = base, 2
+        while db.scalar(select(Feed).where(Feed.owner_id == user.id, Feed.key == key)):
+            key, i = f"{base}-{i}", i + 1
+        f = Feed(owner_id=user.id, name=name, url=url, key=key, account_id=account_id or None,
+                 calendar_url=calendar_url, calendar_name=calendar_name)
+        db.add(f)
+        try:
+            db.commit()
+            break
+        except IntegrityError:
+            # Formular doppelt abgeschickt (Doppelklick): die andere Anfrage hat die Quelle schon angelegt
+            db.rollback()
+            t = twin()
+            if t:
+                return redirect(f"/feeds/{t.id}")
+    else:
+        raise HTTPException(409, "Quelle konnte nicht angelegt werden – bitte erneut versuchen.")
     flash(request, "Quelle angelegt. Stelle Filter und Erinnerungen ein, prüfe die Vorschau und aktiviere sie dann.")
     return redirect(f"/feeds/{f.id}")
 

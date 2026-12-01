@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import threading
+from urllib.parse import urlsplit
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import caldav
 import requests
 from caldav.lib.error import DAVError, NotFoundError
+from caldav.lib.url import URL
 from sqlalchemy import select
 
 from . import engine, notify, settings
@@ -58,6 +60,14 @@ def list_calendars(account, password=None):
 
 
 def _calendar(client, url):
+    """Kalender-Objekt; liegt der Kalender auf einem anderen Host als die Konto-URL (iCloud: caldav.icloud.com →
+    pXX-caldav.icloud.com), wird der Client auf diesen Host umgestellt – wie es caldav bei der Discovery auch tut."""
+    p = urlsplit(str(url))
+    if p.scheme and p.hostname:
+        base = URL.objectify(f"{p.scheme}://{p.netloc.rpartition('@')[2]}/")
+        cur = client.url
+        if (base.scheme, base.hostname, base.port) != (cur.scheme, cur.hostname, cur.port):
+            client.url = base
     return caldav.Calendar(client=client, url=url)
 
 

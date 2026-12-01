@@ -147,3 +147,35 @@ def test_unerwarteter_fehler_zeigt_fehlerseite(monkeypatch, client):
     assert r.status_code == 500 and "Interner Fehler" in r.text
     monkeypatch.undo()
     assert c.get("/").status_code == 200      # Dienst läuft weiter
+
+
+# ---------------------------------------------------------------- CalDAV auf anderem Host (iCloud: pXX-caldav)
+def test_kalender_auf_anderem_host(radicale_url, dav):
+    """iCloud: Konto-URL caldav.icloud.com, Kalender liegen auf pXX-caldav.icloud.com."""
+    import caldav
+    cal = dav.make_calendar(name="Anderer Host")
+    cal.save_event("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VEVENT\r\nUID:host-1\r\n"
+                   "DTSTAMP:20260101T000000Z\r\nDTSTART:20261201T100000Z\r\nDTEND:20261201T110000Z\r\n"
+                   "SUMMARY:x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    other = radicale_url.replace("127.0.0.1", "localhost")      # gleicher Server, anderer Hostname
+    client = caldav.DAVClient(other, username="test", password="x")
+    assert len(sync._calendar(client, str(cal.url)).events()) == 1
+
+
+# ---------------------------------------------------------------- Doppelt abgeschicktes Formular
+def test_quelle_doppelt_abgeschickt(client, monkeypatch):
+    """Zweite Anfrage legt in der Zwischenzeit (Kalendername wird bei iCloud abgefragt) dieselbe Quelle an."""
+    web = Session(client)
+    real = main._resolve_calendar
+
+    def parallel_request(db, user, account_id, calendar_url):
+        with SessionLocal() as other:
+            other.add(Feed(owner_id=user.id, key="doppelt", name="Doppelt", url="http://x/doppelt.ics"))
+            other.commit()
+        return real(db, user, account_id, calendar_url)
+
+    monkeypatch.setattr(main, "_resolve_calendar", parallel_request)
+    r = web.post("/feeds", {"name": "Doppelt", "url": "http://x/doppelt.ics"})
+    assert r.status_code == 200 and "Doppelt" in r.text
+    with SessionLocal() as db:
+        assert db.query(Feed).filter(Feed.key.like("doppelt%")).count() == 1

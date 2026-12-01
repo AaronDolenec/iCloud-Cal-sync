@@ -75,19 +75,21 @@ def test_nur_belegt(admin, client, dav):
     assert any("RRULE" in e for e in events)
 
 
-def test_icloud_stoerung_liefert_letzten_stand(admin, client):
+def test_icloud_stoerung_liefert_letzten_stand(admin, client, monkeypatch):
+    import requests
+    from app import sync
     before = client.get(S["url"]).content
-    with SessionLocal() as db:
-        acc = db.get(Account, 1)
-        S["acc_url"], acc.url = acc.url, "http://127.0.0.1:1/"
-        db.commit()
+
+    def down(*a, **kw):
+        raise requests.ConnectionError("iCloud nicht erreichbar")
+
+    real = sync._calendar
+    monkeypatch.setattr(sync, "_calendar", down)
     r = admin.post(f"/shares/{S['id']}/refresh")
     assert "Aktualisierung fehlgeschlagen" in r.text
     assert "Der Link liefert weiter den Stand" in admin.get("/shares").text
     assert client.get(S["url"]).content == before
-    with SessionLocal() as db:
-        db.get(Account, 1).url = S["acc_url"]
-        db.commit()
+    monkeypatch.setattr(sync, "_calendar", real)
     assert "aktualisiert" in admin.post(f"/shares/{S['id']}/refresh").text
 
 

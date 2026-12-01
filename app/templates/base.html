@@ -41,5 +41,15 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="container muted small">calsync · Abos als echte Kalender-Events</footer>
+  <script>
+    // Doppelklick auf „Speichern“ schickt normale Formulare nicht zweimal ab (htmx-Formulare regelt htmx selbst)
+    document.addEventListener("submit", function (e) {
+      var f = e.target;
+      if (e.defaultPrevented || f.hasAttribute("hx-post") || f.hasAttribute("hx-get")) return;
+      if (f.dataset.sent) { e.preventDefault(); return; }
+      f.dataset.sent = "1";
+      setTimeout(function () { delete f.dataset.sent; }, 10000);
+    });
+  </script>
 </body>
 </html>
