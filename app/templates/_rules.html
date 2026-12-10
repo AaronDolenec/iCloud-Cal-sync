@@ -19,13 +19,28 @@
     <div class="grid-form">
       {% if f.rules %}<label>Verknüpfung <select name="connector"><option value="and">UND (zusätzlich)</option>
         <option value="or">ODER (alternativ)</option></select></label>{% endif %}
-      <label>Feld <select name="field">{% for k, v in FIELDS.items() %}<option value="{{ k }}" {% if k == "LOCATION" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-      <label>Bedingung <select name="op">{% for k, v in OPS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label>Feld <select name="field" onchange="calsyncRuleField(this)">{% for k, v in FIELDS.items() %}<option value="{{ k }}" {% if k == "LOCATION" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label>Bedingung <select name="op">
+        <optgroup label="Text">{% for k, v in TEXT_OPS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</optgroup>
+        <optgroup label="Uhrzeit" disabled>{% for k, v in TIME_OPS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</optgroup>
+      </select></label>
       <label>Wert <input name="value" placeholder="z. B. Max M." required></label>
       <label><input type="checkbox" name="negate"> nicht (umkehren)</label>
     </div>
     <p class="small muted">Outlook-Status: <code>OOF</code> = abwesend, <code>BUSY</code> = beschäftigt,
-      <code>WORKINGELSEWHERE</code> = woanders tätig, <code>TENTATIVE</code> = mit Vorbehalt, <code>FREE</code> = frei.</p>
+      <code>WORKINGELSEWHERE</code> = woanders tätig, <code>TENTATIVE</code> = mit Vorbehalt, <code>FREE</code> = frei.<br>
+      Uhrzeit (Ortszeit, HH:MM): z. B. <em>Outlook-Status ist gleich OOF</em> <strong>ODER</strong>
+      <em>Beginn (Uhrzeit) ab 16:00</em> übernimmt zusätzlich späte Termine wie die Weihnachtsfeier.
+      Ganztägige Termine werden von Uhrzeit-Regeln nie erfasst.</p>
     <button type="submit" class="secondary btn-sm">+ Regel hinzufügen</button>
   </form>
+  <script>
+    function calsyncRuleField(sel) {
+      var form = sel.form, isTime = {{ TIME_FIELDS|list|tojson }}.indexOf(sel.value) >= 0;
+      var groups = form.op.querySelectorAll("optgroup");
+      groups[0].disabled = isTime; groups[1].disabled = !isTime;
+      form.op.value = groups[isTime ? 1 : 0].querySelector("option").value;
+      form.value.placeholder = isTime ? "z. B. 16:00" : "z. B. Max M.";
+    }
+  </script>
 </div>

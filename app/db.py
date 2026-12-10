@@ -142,8 +142,8 @@ class Rule(Base):
     __tablename__ = "rules"
     id: Mapped[int] = mapped_column(primary_key=True)
     feed_id: Mapped[int] = mapped_column(ForeignKey("feeds.id", ondelete="CASCADE"))
-    field: Mapped[str] = mapped_column(String(30))     # SUMMARY | LOCATION | DESCRIPTION | X-MICROSOFT-CDO-BUSYSTATUS
-    op: Mapped[str] = mapped_column(String(20))        # equals | contains | startswith | regex
+    field: Mapped[str] = mapped_column(String(30))     # SUMMARY | LOCATION | DESCRIPTION | X-MICROSOFT-CDO-BUSYSTATUS | START_TIME | END_TIME
+    op: Mapped[str] = mapped_column(String(20))        # equals | contains | startswith | regex | after | before
     value: Mapped[str] = mapped_column(String(300))
     negate: Mapped[bool] = mapped_column(Boolean, default=False)
     connector: Mapped[str] = mapped_column(String(3), default="and")   # Verknüpfung zur vorherigen Regel

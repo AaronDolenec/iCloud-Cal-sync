@@ -257,6 +257,17 @@ def test_regel_mit_oder_verknuepfen(web):
     web.hx_post(f"/feeds/1/rules/{rid}/delete")
 
 
+def test_uhrzeit_regel_anlegen(web):
+    r = web.hx_post("/feeds/1/rules", {"field": "START_TIME", "op": "after", "value": "25:00", "connector": "or"})
+    assert "Ungültige Uhrzeit" in r.text
+    r = web.hx_post("/feeds/1/rules", {"field": "START_TIME", "op": "after", "value": "6:00", "connector": "or"})
+    assert "Beginn (Uhrzeit)" in r.text and "<code>06:00</code>" in r.text
+    rid = re.findall(r'/feeds/1/rules/(\d+)/delete', r.text)[-1]
+    exported = web.get("/settings/export").json()["feeds"][0]["rules"]
+    assert exported[-1] == {"field": "START_TIME", "op": "after", "value": "06:00", "negate": False, "connector": "or"}
+    web.hx_post(f"/feeds/1/rules/{rid}/delete")
+
+
 def test_import_alter_export_mit_oder_modus(web):
     data = {"calsync_export": 1, "accounts": [], "feeds": [{
         "key": "alt-oder", "name": "Alt", "url": "http://x/alt.ics", "match_mode": "any",

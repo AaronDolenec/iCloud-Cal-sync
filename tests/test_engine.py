@@ -192,3 +192,54 @@ def test_migration_oder_schalter_wird_zu_regel_verknuepfung(tmp_path):
     with eng.connect() as c:
         assert dict(c.execute(text("SELECT id, connector FROM rules")).all()) == {1: "or", 2: "or", 3: "and"}
         assert {m for (m,) in c.execute(text("SELECT match_mode FROM feeds"))} == {"all"}
+
+
+# ---------------------------------------------------------------- Uhrzeit-Regeln (späte Meetings)
+def _timed(summary, start, hours, status="BUSY"):
+    from icalendar import Event
+    e = Event()
+    e.add("summary", summary)
+    e.add("dtstart", start)
+    e.add("dtend", start + timedelta(hours=hours))
+    e.add("X-MICROSOFT-CDO-BUSYSTATUS", status)
+    return e
+
+
+def test_uhrzeit_regel_spaete_meetings_oder_abwesenheit():
+    rules = [_rule("X-MICROSOFT-CDO-BUSYSTATUS", "equals", "OOF"),
+             _rule("START_TIME", "after", "16:00", "or")]
+    assert engine.feed_matches(_timed("Weihnachtsfeier", dt(18, 16), 4), rules, tz=TZ)
+    assert engine.feed_matches(_timed("Urlaub", dt(18, 8), 9, "OOF"), rules, tz=TZ)
+    assert not engine.feed_matches(_timed("Daily", dt(18, 9, 30), 1), rules, tz=TZ)
+    assert not engine.feed_matches(_timed("Fast spät", dt(18, 15, 59), 1), rules, tz=TZ)
+
+
+def test_uhrzeit_regel_nutzt_ortszeit():
+    utc = datetime(2026, 12, 18, 15, 30, tzinfo=timezone.utc)   # = 16:30 in Berlin
+    assert engine.rule_matches(_timed("Spät", utc, 1), _rule("START_TIME", "after", "16:00"), TZ)
+    assert not engine.rule_matches(_timed("Spät", utc, 1), _rule("START_TIME", "after", "16:00"), timezone.utc)
+
+
+def test_uhrzeit_regel_ende_und_ganztaegig():
+    ende_vor_18 = _rule("END_TIME", "before", "18:00")
+    assert engine.rule_matches(_timed("Kurz", dt(18, 16), 1), ende_vor_18, TZ)
+    assert not engine.rule_matches(_timed("Lang", dt(18, 17), 2), ende_vor_18, TZ)
+    assert not engine.rule_matches(_timed("Nachts", dt(18, 22), 3), ende_vor_18, TZ)   # endet am Folgetag
+    from icalendar import Event
+    ganztags = Event()
+    ganztags.add("summary", "Feiertag")
+    ganztags.add("dtstart", dt(18, 0).date())
+    for negate in (False, True):
+        assert not engine.rule_matches(ganztags, _rule("START_TIME", "after", "16:00", negate=negate), TZ)
+
+
+def test_uhrzeit_regel_validierung():
+    assert engine.validate_rule("START_TIME", "after", "7.30") == "07:30"
+    assert engine.validate_rule("SUMMARY", "contains", " Feier ") == "Feier"
+    for field, op, value in [("START_TIME", "after", "25:00"), ("START_TIME", "contains", "16:00"),
+                             ("SUMMARY", "after", "16:00"), ("FOO", "equals", "x")]:
+        try:
+            engine.validate_rule(field, op, value)
+        except ValueError:
+            continue
+        raise AssertionError((field, op, value))

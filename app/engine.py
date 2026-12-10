@@ -16,8 +16,13 @@ from icalendar import Alarm, Calendar, Event
 FAR_FUTURE = "9999-12-31T00:00:00+00:00"
 FIELDS = {"SUMMARY": "Titel", "LOCATION": "Ort", "DESCRIPTION": "Beschreibung",
           # Outlook „Anzeigen als“: FREE, TENTATIVE, BUSY, OOF (abwesend), WORKINGELSEWHERE
-          "X-MICROSOFT-CDO-BUSYSTATUS": "Outlook-Status"}
-OPS = {"equals": "ist gleich", "contains": "enthält", "startswith": "beginnt mit", "regex": "passt zu Regex"}
+          "X-MICROSOFT-CDO-BUSYSTATUS": "Outlook-Status",
+          # Uhrzeit-Felder (Ortszeit), z. B. „Beginn ab 16:00“ für späte Meetings / Weihnachtsfeier
+          "START_TIME": "Beginn (Uhrzeit)", "END_TIME": "Ende (Uhrzeit)"}
+TEXT_OPS = {"equals": "ist gleich", "contains": "enthält", "startswith": "beginnt mit", "regex": "passt zu Regex"}
+TIME_OPS = {"after": "ab", "before": "vor"}
+OPS = {**TEXT_OPS, **TIME_OPS}
+TIME_FIELDS = {"START_TIME", "END_TIME"}
 REMOVABLE = {"LOCATION": "Ort", "DESCRIPTION": "Beschreibung", "URL": "URL", "ORGANIZER": "Organisator",
              "ATTENDEE": "Teilnehmer"}
 
@@ -54,7 +59,51 @@ def text(ev, fld):
     return str(v).strip() if v is not None else ""
 
 
-def rule_matches(ev, rule):
+def parse_hhmm(value):
+    """„7:30“ / „07:30“ → Minuten seit Mitternacht; ValueError bei ungültiger Uhrzeit."""
+    m = re.fullmatch(r"\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*", value or "")
+    if not m:
+        raise ValueError(f"Ungültige Uhrzeit „{value}“ – bitte HH:MM, z. B. 16:00.")
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def validate_rule(field, op, value):
+    """Prüft Feld/Operator/Wert und gibt den normalisierten Wert zurück (ValueError bei Fehler)."""
+    if field not in FIELDS or op not in OPS:
+        raise ValueError("Ungültige Regel.")
+    if (field in TIME_FIELDS) != (op in TIME_OPS):
+        raise ValueError("Uhrzeit-Felder brauchen „ab“/„vor“, Textfelder die übrigen Bedingungen.")
+    if field in TIME_FIELDS:
+        mins = parse_hhmm(value)
+        return f"{mins // 60:02d}:{mins % 60:02d}"
+    return (value or "").strip()
+
+
+def time_of_day(ev, fld, tz):
+    """Minuten seit Mitternacht (Ortszeit) von Beginn/Ende; None bei ganztägigen Terminen.
+
+    Ein Ende nach Mitternacht (Folgetag) zählt als ≥ 24:00, damit „Ende vor 18:00“ es nicht trifft.
+    """
+    if not isinstance(ev["DTSTART"].dt, datetime):
+        return None
+    start = ev_start(ev, tz).astimezone(tz)
+    t = start if fld == "START_TIME" else ev_end(ev, tz).astimezone(tz)
+    return (t.date() - start.date()).days * 1440 + t.hour * 60 + t.minute
+
+
+def rule_matches(ev, rule, tz=timezone.utc):
+    if rule.field in TIME_FIELDS:
+        mins = time_of_day(ev, rule.field, tz) if "DTSTART" in ev else None
+        if mins is None:
+            return False          # ganztägig: Uhrzeit-Regeln greifen nie (auch nicht umgekehrt)
+        limit = parse_hhmm(rule.value)
+        if rule.op == "after":
+            ok = mins >= limit
+        elif rule.op == "before":
+            ok = mins < limit
+        else:
+            raise ValueError(f"Operator {rule.op} passt nicht zu Uhrzeit-Feld")
+        return not ok if rule.negate else ok
     value = text(ev, rule.field)
     pattern = (rule.value or "").strip()
     v, p = value.casefold(), pattern.casefold()
@@ -86,10 +135,10 @@ def rule_groups(rules, mode="all"):
     return groups
 
 
-def feed_matches(ev, rules, mode="all"):
+def feed_matches(ev, rules, mode="all", tz=timezone.utc):
     if not rules:
         return True
-    return any(all(rule_matches(ev, r) for r in g) for g in rule_groups(rules, mode))
+    return any(all(rule_matches(ev, r, tz) for r in g) for g in rule_groups(rules, mode))
 
 
 # ---------------------------------------------------------------- Erinnerungen
@@ -232,7 +281,7 @@ def build(feed, source, tz, now, preview_limit=300):
         start, end = ev_start(ev, tz), ev_end(ev, tz)
         if not rec and end < cutoff:
             continue
-        matched = feed_matches(ev, feed.rules, feed.match_mode)
+        matched = feed_matches(ev, feed.rules, feed.match_mode, tz)
         summary = text(ev, "SUMMARY")
         row = PreviewRow(summary, new_summary(feed, summary) if matched else "", start, end,
                          matched, rec, text(ev, "LOCATION"))

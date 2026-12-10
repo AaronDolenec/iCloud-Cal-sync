@@ -111,6 +111,16 @@ Beispiel: Ein Dienstplan-Feed enthält die Schichten aller Mitarbeitenden, der N
 | Anpassungen | „Ort“ entfernen; Titel-Regex `^(Mo\|Di\|Mi\|Do\|Fr\|Sa\|So)\s+` → leer (aus „Mo Frühdienst“ wird „Frühdienst“) |
 | Erinnerungen | am Vortag um 18:00 |
 
+Zweites Beispiel: Aus dem Outlook-Kalender sollen Abwesenheiten **und** späte Termine (Weihnachtsfeier,
+Abend-Meeting) übernommen werden, normale Meetings nicht:
+
+| Schritt | Einstellung |
+|---|---|
+| Filter | Outlook-Status · ist gleich · `OOF` **ODER** Beginn (Uhrzeit) · ab · `16:00` |
+
+Uhrzeit-Regeln (*Beginn*/*Ende*, Bedingung *ab* oder *vor*) gelten in der eingestellten Zeitzone. Ganztägige
+Termine werden von ihnen nie erfasst.
+
 ### 4. Prüfen und aktivieren
 
 **Vorschau** zeigt live, welche Termine übernommen werden. **Probelauf** zeigt, was im Kalender passieren würde,

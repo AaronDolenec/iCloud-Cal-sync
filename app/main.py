@@ -204,7 +204,8 @@ templates.env.filters["ago"] = ago
 templates.env.filters["hm"] = lambda d: datetime.fromisoformat(d).astimezone(settings.APP_TZ).strftime("%H:%M") if d else ""
 templates.env.filters["fromjson"] = lambda s: json.loads(s or "[]")
 templates.env.filters["hours"] = lambda h: f"{h:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
-templates.env.globals.update(FIELDS=engine.FIELDS, OPS=engine.OPS, REMOVABLE=engine.REMOVABLE,
+templates.env.globals.update(FIELDS=engine.FIELDS, OPS=engine.OPS, TEXT_OPS=engine.TEXT_OPS,
+                             TIME_OPS=engine.TIME_OPS, TIME_FIELDS=engine.TIME_FIELDS, REMOVABLE=engine.REMOVABLE,
                              describe_alarm=engine.describe_alarm, settings=settings)
 
 
@@ -708,11 +709,10 @@ def rule_add(request: Request, feed_id: int, field: str = Form(...), op: str = F
     f = own_feed(db, user, feed_id)
     err = None
     try:
-        if field not in engine.FIELDS or op not in engine.OPS:
-            raise ValueError("Ungültige Regel.")
+        value = engine.validate_rule(field, op, value)
         if op == "regex":
             check_regex(value, "Regel")
-        db.add(Rule(feed_id=f.id, field=field, op=op, value=value.strip(), negate=negate == "on",
+        db.add(Rule(feed_id=f.id, field=field, op=op, value=value, negate=negate == "on",
                     connector="or" if connector == "or" else "and"))
         db.commit()
         db.refresh(f)
@@ -1029,8 +1029,10 @@ def import_config(db, user, data):
     for fd in data.get("feeds", []):
         key = _slug(str(fd.get("key") or fd.get("name") or "feed"))
         for r in fd.get("rules", []):
-            if r.get("field") not in engine.FIELDS or r.get("op") not in engine.OPS:
-                raise ValueError(f"Quelle „{key}“: ungültige Regel {r}.")
+            try:
+                engine.validate_rule(r.get("field"), r.get("op"), str(r.get("value", "")))
+            except ValueError as e:
+                raise ValueError(f"Quelle „{key}“: ungültige Regel {r}: {e}")
             if r["op"] == "regex":
                 check_regex(r.get("value", ""), f"Quelle „{key}“, Regel")
         for a in fd.get("alarms", []):
@@ -1061,7 +1063,7 @@ def import_config(db, user, data):
             f.account_id = acc.id if acc else None
         if is_new:
             f.enabled = False
-        f.rules = [Rule(field=r["field"], op=r["op"], value=str(r.get("value", "")), negate=bool(r.get("negate")),
+        f.rules = [Rule(field=r["field"], op=r["op"], value=engine.validate_rule(r["field"], r["op"], str(r.get("value", ""))), negate=bool(r.get("negate")),
                         connector="or" if r.get("connector", "or" if legacy_or else "and") == "or" else "and")
                    for r in fd.get("rules", [])]
         f.alarms = [AlarmSpec(kind=a["kind"], minutes=int(a.get("minutes") or 0),
